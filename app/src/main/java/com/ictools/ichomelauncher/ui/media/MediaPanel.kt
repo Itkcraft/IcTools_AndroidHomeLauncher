@@ -453,15 +453,15 @@ private fun Controls(media: MediaInfo?, tint: Color, actions: MediaActions) {
         ) {
             ControlButton(ControlIcon.PREVIOUS, 40.dp, tint, actions.previous)
             if (showSkip10 && media != null) {
-                ControlButton(ControlIcon.BACK10, 36.dp, tint) {
+                ControlButton(ControlIcon.BACK10, 36.dp, tint, onClick = {
                     actions.seek((media.currentPosition() - 10_000).coerceAtLeast(0))
-                }
+                })
             }
             ControlButton(if (media?.isPlaying == true) ControlIcon.PAUSE else ControlIcon.PLAY, 52.dp, tint, actions.playPause, primary = true)
             if (showSkip10 && media != null) {
-                ControlButton(ControlIcon.FORWARD10, 36.dp, tint) {
+                ControlButton(ControlIcon.FORWARD10, 36.dp, tint, onClick = {
                     actions.seek((media.currentPosition() + 10_000).coerceAtMost(media.durationMs))
-                }
+                })
             }
             ControlButton(ControlIcon.NEXT, 40.dp, tint, actions.next)
         }
