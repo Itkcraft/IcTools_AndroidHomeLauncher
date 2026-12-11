@@ -119,12 +119,14 @@ fun WeatherPanel(state: WeatherState, permissions: PermissionState, animations: 
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth > maxHeight * 1.3f && maxWidth >= 380.dp
+        val w = maxWidth
+        val h = maxHeight
+        val wide = w > h * 1.3f && w >= 380.dp
         if (wide) {
             Row(Modifier.fillMaxSize().padding(start = 10.dp, top = 6.dp, end = 10.dp, bottom = 6.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
                     Header(state, data, actions)
-                    Current(data, animations, iconSize = minOf(maxHeight * 0.4f, 96.dp))
+                    Current(data, animations, iconSize = minOf(h * 0.4f, 96.dp))
                 }
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.width(1.dp).fillMaxHeight().background(IhlColors.Line))
@@ -143,7 +145,7 @@ fun WeatherPanel(state: WeatherState, permissions: PermissionState, animations: 
                     .padding(start = 10.dp, top = 6.dp, end = 10.dp, bottom = 6.dp)
             ) {
                 Header(state, data, actions)
-                Current(data, animations, iconSize = minOf(maxWidth * 0.3f, 88.dp))
+                Current(data, animations, iconSize = minOf(w * 0.3f, 88.dp))
                 Spacer(Modifier.height(6.dp))
                 Days(data)
                 Spacer(Modifier.height(6.dp))
