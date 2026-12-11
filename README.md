@@ -4,7 +4,7 @@
 
 - ホーム画面上の表示名：**IHL**
 - パッケージ名：`com.ictools.ichomelauncher`
-- バージョン：**v0.10.1**（ベータ版）
+- バージョン：**v0.11.0**（ベータ版）
 - 作者：IcTools
 - 対応 OS：Android 12（API 31）以降／縦・横画面（端末の自動回転に従う。設定で縦固定にもできる）
 
@@ -13,12 +13,13 @@
 ## 機能
 
 - OS の壁紙をそのまま表示し、ウィンドウ背後のぼかし（端末が対応している場合）とスモーク（暗さ）を重ねる
-- フローティングパネル（Terminal / Apps / Settings / Media / Schedule / History / Memo / Clock / Calendar / Status / Network / Favorites / Pad / Sound / Help / Pattern / HTML）
+- フローティングパネル（Terminal / Apps / Settings / Media / Schedule / History / Memo / Clock / Calendar / Status / Network / Favorites / Pad / Sound / Help / Pattern / HTML / Compass / Speed）
   - タイトルバーのドラッグで移動、右下の三角ハンドルでリサイズ（最小 160×120dp）
   - タッチしたパネルが最前面になる
   - タイトルバーの `⋮` から位置・サイズを固定できる（固定中のパネルは閉じられない）
   - グリッド（スナップ）モード：移動・リサイズでグリッドに吸着、全パネルを一度に揃えることも可能
-  - 縦画面と横画面で配置を別々に保存
+  - 縦画面と横画面で配置を別々に保存。初めて使う向きは、もう一方の向きの配置を画面に合わせて引き継ぐ
+  - ダッシュボード配置：ターミナル・速度メーター・コンパス・時計を画面いっぱいに並べる（横画面は 3 列）
   - 位置・サイズ・開閉・重なり順を保存し、再起動後も復元
 - 背景ジェスチャー（スワイプ・ダブルタップ・長押し）と画面全体のピンチにアクションを割り当て可能
 - ターミナルからコマンドやアプリ名でアプリを起動
@@ -34,6 +35,10 @@
 - アプリの種類分け：アプリの申告カテゴリから自動で分類、Apps パネルの長押しで変更・自分で種類を作成
 - 音量・明るさパネル：音量4種類と明るさ・自動調整
 - HTML ビューア：ファイルピッカーで追加した HTML を表示（JavaScript・localStorage・WebAudio・振動が使える。1 ファイルにまとめた HTML 向け。一覧は再起動後も残る）
+- コンパスパネル：方位の文字盤・16 方位・緯度経度・高度。止まっているときは磁気センサー（真北に補正）、動いているときは GPS の進行方向を使う
+- 速度メーターパネル：GPS の速度を弧のメーターと数字で表示。最高・平均速度、距離、動いていた時間、高度、精度、衛星数
+  - コンパス・速度メーターは横長のパネルにすると左右、縦長にすると上下に並び替わる
+  - GPS・センサーは表示している間だけ動かす（隠れている間の距離は数えない）
 - パターンパネル：パターン認証のような点をなぞって線をつなぐ手遊び（3×3〜5×5）
 - ヘルプパネル：コマンドをカテゴリと検索で探し、タップでターミナルに入力
 - タッチパッドパネル：パネル内のスワイプ・タップに好きなアクションを割り当てられる操作スペース
@@ -75,6 +80,10 @@
 | `sound` / `?` | 音量・明るさパネル／ヘルプパネルを開く |
 | `pattern` | パターンパネルを開く |
 | `html` | HTML ビューアを開く |
+| `compass` | コンパスパネルを開く |
+| `speed` / `spd` | 速度メーターパネルを開く |
+| `trip reset` | 速度メーターの最高速度・距離・時間を 0 に戻す |
+| `dash` | ダッシュボード配置にする（今の向き） |
 | `help` / `help 3` / `help calc` | ヘルプ（ページ表示／コマンドの説明） |
 | `light` / `light on` / `light off` | ライトの切り替え／点灯／消灯 |
 | `fav` / `fav add <アプリ名>` / `fav rm <アプリ名>` | お気に入りの一覧／登録／解除 |
@@ -107,7 +116,7 @@
 | `pinch_in` | 画面全体 | `none` |
 | `pinch_out` | 画面全体 | `close_focused` |
 
-選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `new_memo` / `close_focused` / `close_all`
+選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_compass` / `open_speed` / `layout_dash` / `new_memo` / `close_focused` / `close_all`
 
 - 画面端のシステムジェスチャー領域（ホーム・戻る）で始まったスワイプは無視します
 - Pad パネルでは、背景とは別に tap / swipe（上下左右）/ double_tap / long_press の割り当てを設定できます（設定パネルの「タッチパッド」）
@@ -122,7 +131,7 @@
 | マイク | 音楽波形（端末の音声出力を解析するだけで、録音はしません） |
 | すべてのファイルへのアクセス | ターミナルのファイル操作 |
 | 使用状況へのアクセス | 稼働状況の「最近使ったアプリ」 |
-| 正確な位置情報 | 通信パネルの SSID 表示（端末の位置情報サービスも ON にする必要あり） |
+| 正確な位置情報 | 通信パネルの SSID 表示、速度メーター・コンパスの GPS（端末の位置情報サービスも ON にする必要あり。位置は保存・送信しません） |
 | 電話 | 通信パネルの回線種別（5G/LTE）表示 |
 | システム設定の変更 | 画面の明るさの変更 |
 

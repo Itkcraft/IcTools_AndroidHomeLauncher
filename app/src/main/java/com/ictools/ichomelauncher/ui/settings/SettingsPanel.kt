@@ -74,6 +74,7 @@ class SettingsActions(
     val setGridSize: (Int) -> Unit,
     val alignAllToGrid: () -> Unit,
     val setRotationEnabled: (Boolean) -> Unit,
+    val applyDashboard: () -> Unit,
     val setFavoritesCategoryTabs: (Boolean) -> Unit
 )
 
@@ -192,9 +193,12 @@ fun SettingsPanel(settings: LauncherSettings, blurAvailable: Boolean, permission
             Text("画面の回転（横画面）", Modifier.weight(1f))
             ToggleButton(settings.rotationEnabled) { actions.setRotationEnabled(it) }
         }
-        Text("ON：端末の自動回転に従う（縦と横で配置は別々に保存）／OFF：縦画面に固定", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+        Text("ON：端末の自動回転に従う（縦と横で配置は別々に保存。初めての向きはもう一方の配置を引き継ぐ）／OFF：縦画面に固定", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
         Spacer(Modifier.height(10.dp))
         WireButton("パネル配置をリセット（今の向き）", onClick = actions.resetLayout)
+        Spacer(Modifier.height(6.dp))
+        WireButton("ダッシュボード配置にする（今の向き）", onClick = actions.applyDashboard)
+        Text("ターミナル・速度メーター・コンパス・時計を画面いっぱいに並べます（横画面は 3 列）。ほかのパネルは閉じます（固定中のパネルはそのまま）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("お気に入りの種類タブ", Modifier.weight(1f))

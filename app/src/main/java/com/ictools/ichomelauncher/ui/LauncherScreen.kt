@@ -46,6 +46,9 @@ import com.ictools.ichomelauncher.ui.media.MediaActions
 import com.ictools.ichomelauncher.ui.media.MediaPanel
 import com.ictools.ichomelauncher.ui.media.MediaPanelState
 import com.ictools.ichomelauncher.ui.memo.MemoPanel
+import com.ictools.ichomelauncher.ui.motion.CompassPanel
+import com.ictools.ichomelauncher.ui.motion.MotionActions
+import com.ictools.ichomelauncher.ui.motion.SpeedPanel
 import com.ictools.ichomelauncher.ui.network.NetworkActions
 import com.ictools.ichomelauncher.ui.network.NetworkPanel
 import com.ictools.ichomelauncher.ui.panel.FloatingPanel
@@ -225,6 +228,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setGridSize = { vm.setGridSize(it) },
                     alignAllToGrid = vm::alignAllToGrid,
                     setRotationEnabled = { vm.setRotationEnabled(it) },
+                    applyDashboard = vm::applyDashboard,
                     setFavoritesCategoryTabs = { vm.setFavoritesCategoryTabs(it) }
                 )
             )
@@ -309,6 +313,25 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
         PanelIds.HELP -> HelpPanel(onInsert = vm::insertIntoTerminal)
 
         PanelIds.PATTERN -> PatternPanel()
+
+        PanelIds.COMPASS, PanelIds.SPEED -> {
+            val motion by vm.motion.collectAsStateWithLifecycle()
+            val motionActions = remember(vm) {
+                MotionActions(
+                    acquire = vm::acquireMotion,
+                    release = vm::releaseMotion,
+                    resetTrip = vm::resetTrip,
+                    onPermissionResult = vm::onMotionPermissionResult,
+                    openLocationSettings = { vm.startActivitySafely(Permissions.locationSettingsIntent()); Unit },
+                    openAppInfo = openAppInfo
+                )
+            }
+            if (id == PanelIds.COMPASS) {
+                CompassPanel(motion, permissions, motionActions)
+            } else {
+                SpeedPanel(motion, permissions, motionActions)
+            }
+        }
 
         PanelIds.HTML -> {
             val library by vm.htmlLibrary.collectAsStateWithLifecycle()

@@ -54,6 +54,10 @@ object CommandHelp {
                 e("pad", "タッチパッド", "pad"),
                 e("pattern", "パターン（点をなぞって遊ぶ）", "pattern"),
                 e("html", "HTML ビューア（追加した HTML を表示）", "html"),
+                e("compass", "コンパス（磁気センサー＋GPS の進行方向）", "compass"),
+                e("speed | spd", "速度メーター（GPS）", "speed", "spd"),
+                e("trip reset", "速度メーターの最高速度・距離・時間を 0 に", "trip", insert = "trip reset"),
+                e("dash", "ダッシュボード配置（ターミナル・速度・コンパス・時計を並べる）", "dash"),
                 e("?", "ヘルプパネル", "?"),
                 e("settings", "設定", "settings")
             )

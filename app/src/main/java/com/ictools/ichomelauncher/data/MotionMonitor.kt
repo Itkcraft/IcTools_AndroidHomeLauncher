@@ -1,0 +1,314 @@
+package com.ictools.ichomelauncher.data
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.hardware.GeomagneticField
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
+import android.location.GnssStatus
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Display
+import android.view.Surface
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** 方位をどこから取ったか */
+enum class HeadingSource(val label: String) {
+    NONE("--"),
+    MAG("MAG"),  // 端末の磁気センサー（止まっていても使える）
+    GPS("GPS")   // GPS の進行方向（動いているときだけ。磁気の乱れに強い）
+}
+
+/** 位置・速度・方位のまとめ（コンパス・速度メーターパネル用） */
+data class MotionState(
+    val hasFix: Boolean = false,          // 新しい GPS の位置が取れているか（5 秒以内）
+    val speedKmh: Float = 0f,             // 今の速度（km/h）
+    val maxKmh: Float = 0f,               // 最高速度（表示を開いてから。リセット可）
+    val tripMeters: Double = 0.0,         // 走った距離（m）
+    val movingMillis: Long = 0L,          // 動いていた時間（ミリ秒）
+    val heading: Float? = null,           // 表示に使う方位（真北基準・度）
+    val headingSource: HeadingSource = HeadingSource.NONE,
+    val magHeading: Float? = null,        // 磁気センサーの方位（真北に補正済み・度）
+    val gpsBearing: Float? = null,        // GPS の進行方向（度。動いているときだけ）
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val altitudeM: Double? = null,        // 高度（m）
+    val accuracyM: Float? = null,         // 水平精度（m）
+    val satsUsed: Int = 0,                // 測位に使っている衛星の数
+    val satsVisible: Int = 0,             // 見えている衛星の数
+    val sensorAccuracyLow: Boolean = false // 磁気センサーの精度が低い（8 の字に振ると直る）
+) {
+    /** 平均速度（動いていた時間だけで割る。km/h） */
+    val avgKmh: Float
+        get() = if (movingMillis <= 0L) 0f else (tripMeters / (movingMillis / 1000.0) * 3.6).toFloat()
+}
+
+/**
+ * GPS（位置・速度・進行方向）と磁気センサー（端末の向き）を監視する。
+ * コンパス・速度メーターのパネルが表示されている間だけ [acquire] し、隠れたら [release] する（電池の節約）。
+ * 両方のパネルで共有するため、使っている数を数えて 0 になったら止める。
+ * Android 標準の LocationManager と SensorManager だけを使う（追加ライブラリなし）。
+ */
+class MotionMonitor(context: Context) {
+
+    companion object {
+        /** これ以上の速度なら「動いている」として距離・時間を数える（km/h） */
+        private const val MOVING_KMH = 2f
+
+        /** これ以上の速度なら GPS の進行方向を方位に使う（km/h） */
+        private const val GPS_HEADING_KMH = 8f
+
+        /** 距離を数えるときに許す位置の誤差（m） */
+        private const val TRIP_ACCURACY_M = 30f
+
+        /** これより古い位置は「測位なし」として扱う（ミリ秒） */
+        private const val FIX_TIMEOUT_MS = 5000L
+    }
+
+    private val appContext = context.applicationContext
+    private val locationManager = appContext.getSystemService(LocationManager::class.java)
+    private val sensorManager = appContext.getSystemService(SensorManager::class.java)
+    private val displayManager = appContext.getSystemService(DisplayManager::class.java)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val _state = MutableStateFlow(MotionState())
+
+    /** 最新の状態 */
+    val state: StateFlow<MotionState> = _state.asStateFlow()
+
+    private var users = 0
+    private var listening = false
+
+    // 距離計算用の前回の位置と時刻
+    private var lastLocation: Location? = null
+    private var lastFixElapsed = 0L
+
+    // 磁気方位の平滑化（角度は 359→0 で飛ぶので sin/cos で平均する）
+    private var smoothSin = 0f
+    private var smoothCos = 0f
+    private var hasSmooth = false
+    private var declination = 0f
+
+    // ---- 監視の開始・終了 ----
+
+    /** パネルが表示されたときに呼ぶ */
+    fun acquire() {
+        users++
+        if (users == 1) startListening()
+    }
+
+    /** パネルが隠れたときに呼ぶ */
+    fun release() {
+        users = (users - 1).coerceAtLeast(0)
+        if (users == 0) stopListening()
+    }
+
+    /** 最高速度・距離・時間を 0 に戻す */
+    fun resetTrip() {
+        _state.value = _state.value.copy(maxKmh = 0f, tripMeters = 0.0, movingMillis = 0L)
+        lastLocation = null
+    }
+
+    /** 権限が後から許可されたときに監視をやり直す */
+    fun restart() {
+        if (users > 0) {
+            stopListening()
+            startListening()
+        }
+    }
+
+    private fun hasLocationPermission(): Boolean =
+        appContext.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    // 位置情報の権限は hasLocationPermission() で確認してから使う
+    @SuppressLint("MissingPermission")
+    private fun startListening() {
+        if (listening) return
+        listening = true
+        // 磁気センサー：回転ベクトル（無い端末は地磁気回転ベクトル）
+        val rotation = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+        if (rotation != null) {
+            sensorManager?.registerListener(sensorListener, rotation, SensorManager.SENSOR_DELAY_UI, mainHandler)
+        }
+        // GPS：1 秒ごとに位置を受け取る
+        if (hasLocationPermission() && locationManager != null) {
+            runCatching {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locationListener, Looper.getMainLooper())
+                locationManager.registerGnssStatusCallback(appContext.mainExecutor, gnssCallback)
+                // 最初の表示用に、直前の位置があれば使う（速度は数えない）
+                locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { updateDeclination(it) }
+            }
+        }
+        // 位置の更新が止まったら「測位なし」にする
+        mainHandler.postDelayed(staleCheck, 1000L)
+    }
+
+    private fun stopListening() {
+        if (!listening) return
+        listening = false
+        sensorManager?.unregisterListener(sensorListener)
+        runCatching {
+            locationManager?.removeUpdates(locationListener)
+            locationManager?.unregisterGnssStatusCallback(gnssCallback)
+        }
+        mainHandler.removeCallbacks(staleCheck)
+        // 次に開いたときに、離れていた間の距離を一気に足さないようにする
+        lastLocation = null
+        _state.value = _state.value.copy(hasFix = false, speedKmh = 0f)
+    }
+
+    // ---- GPS ----
+
+    private val locationListener = LocationListener { location -> onLocation(location) }
+
+    private fun onLocation(loc: Location) {
+        val now = SystemClock.elapsedRealtime()
+        val prev = lastLocation
+        updateDeclination(loc)
+
+        // 速度：GPS が出す値を優先。無ければ前回の位置からの距離÷時間
+        val speedMs = when {
+            loc.hasSpeed() -> loc.speed
+            prev != null -> {
+                val dt = (loc.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) / 1e9f
+                if (dt > 0f) prev.distanceTo(loc) / dt else 0f
+            }
+            else -> 0f
+        }
+        val kmh = (speedMs * 3.6f).coerceAtLeast(0f)
+        val moving = kmh >= MOVING_KMH
+
+        // 距離・動いていた時間（精度が悪い位置や止まっている間のふらつきは数えない）
+        var trip = _state.value.tripMeters
+        var movingMs = _state.value.movingMillis
+        if (prev != null && moving && loc.accuracy <= TRIP_ACCURACY_M) {
+            trip += prev.distanceTo(loc).toDouble()
+            movingMs += ((loc.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) / 1_000_000L).coerceIn(0L, 10_000L)
+        }
+        if (loc.accuracy <= TRIP_ACCURACY_M || prev == null) lastLocation = loc
+        lastFixElapsed = now
+
+        val bearing = if (loc.hasBearing() && kmh >= GPS_HEADING_KMH) loc.bearing else null
+        val s = _state.value
+        _state.value = s.copy(
+            hasFix = true,
+            speedKmh = kmh,
+            maxKmh = if (loc.accuracy <= TRIP_ACCURACY_M) maxOf(s.maxKmh, kmh) else s.maxKmh,
+            tripMeters = trip,
+            movingMillis = movingMs,
+            gpsBearing = bearing,
+            latitude = loc.latitude,
+            longitude = loc.longitude,
+            altitudeM = if (loc.hasAltitude()) loc.altitude else null,
+            accuracyM = if (loc.hasAccuracy()) loc.accuracy else null
+        ).withHeading()
+    }
+
+    /** 磁北→真北の補正値（偏角）を今の場所で計算する。日本ではおよそ西に 7〜9° */
+    private fun updateDeclination(loc: Location) {
+        declination = GeomagneticField(
+            loc.latitude.toFloat(), loc.longitude.toFloat(), loc.altitude.toFloat(), System.currentTimeMillis()
+        ).declination
+    }
+
+    private val gnssCallback = object : GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(status: GnssStatus) {
+            var used = 0
+            for (i in 0 until status.satelliteCount) if (status.usedInFix(i)) used++
+            _state.value = _state.value.copy(satsUsed = used, satsVisible = status.satelliteCount)
+        }
+    }
+
+    private val staleCheck = object : Runnable {
+        override fun run() {
+            if (!listening) return
+            val s = _state.value
+            if (s.hasFix && SystemClock.elapsedRealtime() - lastFixElapsed > FIX_TIMEOUT_MS) {
+                _state.value = s.copy(hasFix = false, speedKmh = 0f, gpsBearing = null).withHeading()
+            }
+            mainHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    // ---- 磁気センサー ----
+
+    private val rotationMatrix = FloatArray(9)
+
+    private val sensorListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+            val raw = headingFromMatrix(rotationMatrix) ?: return
+            val trueHeading = norm360(raw + declination)
+            // ローパスで針のぶれを抑える
+            val rad = Math.toRadians(trueHeading.toDouble())
+            if (!hasSmooth) {
+                smoothSin = sin(rad).toFloat(); smoothCos = cos(rad).toFloat(); hasSmooth = true
+            } else {
+                smoothSin += (sin(rad).toFloat() - smoothSin) * 0.15f
+                smoothCos += (cos(rad).toFloat() - smoothCos) * 0.15f
+            }
+            val smoothed = norm360(Math.toDegrees(atan2(smoothSin.toDouble(), smoothCos.toDouble())).toFloat())
+            _state.value = _state.value.copy(magHeading = smoothed).withHeading()
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {
+            _state.value = _state.value.copy(sensorAccuracyLow = accuracy <= SensorManager.SENSOR_STATUS_ACCURACY_LOW)
+        }
+    }
+
+    /**
+     * 回転行列から「画面の上方向」の方位（磁北基準・度）を求める。
+     * 端末を寝かせているときは画面の上が指す向き、立てているとき（車のホルダー等）は端末の背面が向いている向きを使う。
+     * 画面の回転（縦・横）も考慮する。
+     */
+    private fun headingFromMatrix(r: FloatArray): Float? {
+        // 画面の法線（端末の Z 軸）がどれだけ上を向いているか（1 なら真上＝水平に置いている）
+        val flatness = abs(r[8])
+        val (vx, vy, vz) = if (flatness > 0.5f) {
+            // 寝かせている：今の向きで画面の「上」にあたる端末の軸
+            when (displayRotation()) {
+                Surface.ROTATION_90 -> Triple(-1f, 0f, 0f)
+                Surface.ROTATION_180 -> Triple(0f, -1f, 0f)
+                Surface.ROTATION_270 -> Triple(1f, 0f, 0f)
+                else -> Triple(0f, 1f, 0f)
+            }
+        } else {
+            // 立てている：端末の背面方向（カメラの向き）
+            Triple(0f, 0f, -1f)
+        }
+        // 端末の座標 → 世界の座標（東・北）
+        val east = r[0] * vx + r[1] * vy + r[2] * vz
+        val north = r[3] * vx + r[4] * vy + r[5] * vz
+        if (sqrt(east * east + north * north) < 0.1f) return null
+        return norm360(Math.toDegrees(atan2(east.toDouble(), north.toDouble())).toFloat())
+    }
+
+    private fun displayRotation(): Int =
+        runCatching { displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation }.getOrNull() ?: Surface.ROTATION_0
+
+    /** 表示に使う方位を選ぶ：ある程度の速さで動いているなら GPS の進行方向、それ以外は磁気センサー */
+    private fun MotionState.withHeading(): MotionState = when {
+        gpsBearing != null -> copy(heading = gpsBearing, headingSource = HeadingSource.GPS)
+        magHeading != null -> copy(heading = magHeading, headingSource = HeadingSource.MAG)
+        else -> copy(heading = null, headingSource = HeadingSource.NONE)
+    }
+
+    private fun norm360(deg: Float): Float = ((deg % 360f) + 360f) % 360f
+}

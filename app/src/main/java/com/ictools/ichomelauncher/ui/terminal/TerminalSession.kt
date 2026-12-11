@@ -29,6 +29,10 @@ interface TerminalHost {
     fun apps(): List<AppEntry>
     fun launchApp(app: AppEntry): Boolean
     fun openPanel(id: String)
+    /** ダッシュボード配置にする（ターミナル・速度・コンパス・時計を並べる） */
+    fun applyDashboard()
+    /** 速度メーターの最高速度・距離・時間を 0 に戻す */
+    fun resetTrip()
     /** パネルを閉じる。固定中で閉じられなければ false */
     fun closePanel(id: String): Boolean
     fun memos(): List<Memo>
@@ -81,7 +85,7 @@ class TerminalSession(
             "memo", "memos", "clock", "calendar", "status", "network", "net", "favorites", "favs", "fav", "pad",
             "uninstall", "info", "new",
             "camera", "assist", "light", "ls", "cd", "pwd", "cp", "mv", "mkdir", "rm", "find",
-            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "?",
+            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "trip", "dash", "?",
             "clear", "close", "exit", "version"
         )
 
@@ -175,6 +179,10 @@ class TerminalSession(
                 "sound" -> { host.openPanel(PanelIds.SOUND); return }
                 "pattern" -> { host.openPanel(PanelIds.PATTERN); return }
                 "html" -> { host.openPanel(PanelIds.HTML); return }
+                "compass" -> { host.openPanel(PanelIds.COMPASS); return }
+                "speed", "spd" -> { host.openPanel(PanelIds.SPEED); return }
+                "trip" -> { print("usage: trip reset"); return }
+                "dash" -> { host.applyDashboard(); print("dashboard layout"); return }
                 "alias" -> { listAliases(); return }
                 "vol" -> { showVolumes(); return }
                 "bright" -> { showBrightness(); return }
@@ -236,6 +244,12 @@ class TerminalSession(
             "timer" -> timer(argument)
             "alarm" -> alarm(argument)
             "vol" -> volCommand(args)
+            "trip" -> if (argument.lowercase() == "reset") {
+                host.resetTrip()
+                print("trip reset")
+            } else {
+                print("usage: trip reset")
+            }
             "bright" -> brightCommand(argument)
             "find" -> fileCommand { find(argument) }
             "uninstall" -> {

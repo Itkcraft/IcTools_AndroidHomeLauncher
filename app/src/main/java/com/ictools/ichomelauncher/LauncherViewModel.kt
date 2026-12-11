@@ -19,6 +19,8 @@ import com.ictools.ichomelauncher.data.MediaInfo
 import com.ictools.ichomelauncher.data.MediaRepository
 import com.ictools.ichomelauncher.data.Memo
 import com.ictools.ichomelauncher.data.MemoRepository
+import com.ictools.ichomelauncher.data.MotionMonitor
+import com.ictools.ichomelauncher.data.MotionState
 import com.ictools.ichomelauncher.data.NotificationHistory
 import com.ictools.ichomelauncher.data.NotificationRecord
 import com.ictools.ichomelauncher.data.PanelIds
@@ -104,6 +106,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val torch = TorchController(application)
     private val systemStatus = SystemStatus(application)
     private val networkMonitor = NetworkMonitor(application)
+    private val motionMonitor = MotionMonitor(application)
     private val audioEffects = AudioEffects.get(application)
     private val fileShell = FileShell(application)
     private val aliasRepository = AliasRepository(application)
@@ -213,6 +216,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** 通信状況 */
     val network: StateFlow<NetworkSnapshot> = networkMonitor.state
 
+    /** 位置・速度・方位（コンパス・速度メーター） */
+    val motion: StateFlow<MotionState> = motionMonitor.state
+
     // ---- お気に入り ----
 
     private val _favoriteKeys = MutableStateFlow<List<String>>(emptyList())
@@ -262,6 +268,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         override fun apps() = appRepository.apps.value
         override fun launchApp(app: AppEntry) = this@LauncherViewModel.launchApp(app)
         override fun openPanel(id: String) = this@LauncherViewModel.openPanel(id)
+        override fun applyDashboard() = this@LauncherViewModel.applyDashboard()
+        override fun resetTrip() = this@LauncherViewModel.resetTrip()
         override fun closePanel(id: String) = this@LauncherViewModel.closePanel(id)
         override fun memos() = _memos.value.values.toList()
         override fun newMemo(text: String) = this@LauncherViewModel.newMemo(text)
@@ -318,7 +326,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 layouts[true] = panelRepository.load(landscape = true)
                 // 読み込み中に回転していても、最新の画面サイズで向きを決める
                 landscape = screenWidth > screenHeight
-                _panels.value = layoutFor(layouts[landscape])
+                _panels.value = layoutFor(layouts[landscape], layouts[!landscape])
                 loaded = true
                 persist()
             }
@@ -330,7 +338,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 landscape = nowLandscape
                 dragRaw = null
                 _dragging.value = false
-                _panels.value = layoutFor(layouts[landscape])
+                _panels.value = layoutFor(layouts[landscape], layouts[!landscape])
             } else {
                 _panels.value = _panels.value.map { clamp(it) }
             }
@@ -338,10 +346,105 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** 保存された配置（無ければ初期配置）を今の画面に合わせて整える */
-    private fun layoutFor(saved: List<PanelState>?): List<PanelState> {
-        val base = if (saved == null) defaultLayout() else mergeWithDefaults(saved)
+    /**
+     * 保存された配置を今の画面に合わせて整える。
+     * この向きの配置がまだ無いとき：もう一方の向きの配置があればそれを今の画面に合わせて引き継ぎ（v0.11.0〜）、
+     * どちらも無ければ初期配置にする。
+     */
+    private fun layoutFor(saved: List<PanelState>?, other: List<PanelState>? = null): List<PanelState> {
+        val base = when {
+            saved != null -> mergeWithDefaults(saved)
+            other != null -> adaptFromOtherOrientation(mergeWithDefaults(other))
+            else -> defaultLayout()
+        }
         return normalizeZ(base.map { clamp(it) })
+    }
+
+    /**
+     * もう一方の向き（縦⇔横）の配置を今の画面に合わせて作り直す。
+     * 元の画面サイズは今の幅と高さを入れ替えたものとみなし、パネルの中心の位置を画面の比率で移す。
+     * 大きさはそのまま使い、画面に入りきらない分だけ縮める（開閉・重なり順・固定は引き継ぐ）。
+     */
+    private fun adaptFromOtherOrientation(list: List<PanelState>): List<PanelState> {
+        val w = screenWidth
+        val h = screenHeight
+        val oldW = h  // 回転前の幅
+        val oldH = w  // 回転前の高さ
+        if (oldW <= 0f || oldH <= 0f) return list
+        return list.map { p ->
+            val width = min(p.widthDp, w - 16f)
+            val height = min(p.heightDp, h - 16f)
+            val cx = (p.xDp + p.widthDp / 2f) / oldW * w
+            val cy = (p.yDp + p.heightDp / 2f) / oldH * h
+            p.copy(
+                xDp = (cx - width / 2f).coerceIn(0f, max(0f, w - width)),
+                yDp = (cy - height / 2f).coerceIn(0f, max(0f, h - height)),
+                widthDp = width,
+                heightDp = height
+            )
+        }
+    }
+
+    /**
+     * ダッシュボード配置（v0.11.0〜）：ターミナル・速度メーター・コンパス・時計を画面いっぱいに並べる。
+     * 横画面では 3 列（ターミナル｜速度｜コンパス＋時計）、縦画面では上から時計／速度＋コンパス／ターミナル。
+     * ほかのパネルは閉じる（位置・サイズを固定したパネルはそのまま）。今の向きの配置だけを変える。
+     */
+    fun applyDashboard() {
+        if (!loaded) return
+        val w = screenWidth
+        val h = screenHeight
+        val m = 8f          // 画面の端との余白
+        val gap = 6f        // パネル同士の間隔
+        val top = 28f       // ステータスバーの分
+        val bottom = h - 20f // ナビゲーションバーの分
+        val areaH = bottom - top
+        val rects: Map<String, FloatArray> = if (w > h) {
+            // 横：3 列
+            val usable = w - m * 2 - gap * 2
+            val c1 = usable * 0.36f
+            val c2 = usable * 0.34f
+            val c3 = usable - c1 - c2
+            val x2 = m + c1 + gap
+            val x3 = x2 + c2 + gap
+            val compassH = areaH * 0.62f
+            mapOf(
+                PanelIds.TERMINAL to floatArrayOf(m, top, c1, areaH),
+                PanelIds.SPEED to floatArrayOf(x2, top, c2, areaH),
+                PanelIds.COMPASS to floatArrayOf(x3, top, c3, compassH),
+                PanelIds.CLOCK to floatArrayOf(x3, top + compassH + gap, c3, areaH - compassH - gap)
+            )
+        } else {
+            // 縦：時計／速度＋コンパス（横並び）／ターミナル
+            val usableW = w - m * 2
+            val clockH = 120f
+            val rowY = top + clockH + gap
+            val rowH = min(areaH * 0.34f, usableW / 2f + 80f)
+            val half = (usableW - gap) / 2f
+            val termY = rowY + rowH + gap
+            mapOf(
+                PanelIds.CLOCK to floatArrayOf(m, top, usableW, clockH),
+                PanelIds.SPEED to floatArrayOf(m, rowY, half, rowH),
+                PanelIds.COMPASS to floatArrayOf(m + half + gap, rowY, half, rowH),
+                PanelIds.TERMINAL to floatArrayOf(m, termY, usableW, bottom - termY)
+            )
+        }
+        val order = listOf(PanelIds.CLOCK, PanelIds.COMPASS, PanelIds.SPEED, PanelIds.TERMINAL)
+        val topZ = (_panels.value.maxOfOrNull { it.zOrder } ?: 0) + 1
+        _panels.value = normalizeZ(_panels.value.map { p ->
+            val r = rects[p.id]
+            when {
+                r != null -> {
+                    var q = p.copy(isOpen = true, zOrder = topZ + order.indexOf(p.id))
+                    if (!p.positionLocked) q = q.copy(xDp = r[0], yDp = r[1])
+                    if (!p.sizeLocked) q = q.copy(widthDp = r[2], heightDp = r[3])
+                    clamp(q)
+                }
+                p.positionLocked || p.sizeLocked -> p
+                else -> p.copy(isOpen = false)
+            }
+        })
+        persist()
     }
 
     /** 単一パネルの初期配置。初回起動時はターミナルのみ画面中央下寄りに開く */
@@ -373,7 +476,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             closed(PanelIds.HELP, listW, min(460f, h * 0.55f), h * 0.08f, 12),
             closed(PanelIds.PATTERN, min(w - 32f, 300f), min(330f, h * 0.6f), h * 0.12f, 13),
             closed(PanelIds.HTML, min(w - 32f, 380f), min(540f, h * 0.7f), h * 0.08f, 14),
-            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 15)
+            closed(PanelIds.COMPASS, min(w - 32f, 300f), min(360f, h * 0.6f), h * 0.1f, 15),
+            closed(PanelIds.SPEED, min(w - 32f, 300f), min(400f, h * 0.65f), h * 0.1f, 16),
+            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 17)
         ).map { clamp(it) }
     }
 
@@ -651,6 +756,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.OPEN_HELP -> openPanel(PanelIds.HELP)
             GestureAction.OPEN_PATTERN -> openPanel(PanelIds.PATTERN)
             GestureAction.OPEN_HTML -> openPanel(PanelIds.HTML)
+            GestureAction.OPEN_COMPASS -> openPanel(PanelIds.COMPASS)
+            GestureAction.OPEN_SPEED -> openPanel(PanelIds.SPEED)
+            GestureAction.LAYOUT_DASH -> applyDashboard()
             GestureAction.MEDIA_PLAY_PAUSE -> mediaRepository.playPause()
             GestureAction.MEDIA_NEXT -> mediaRepository.next()
             GestureAction.MEDIA_PREVIOUS -> mediaRepository.previous()
@@ -918,6 +1026,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     suspend fun systemSnapshot(): SystemSnapshot = systemStatus.snapshot()
     fun startNetwork() = networkMonitor.start()
+
+    /** コンパス・速度メーター：表示中だけ GPS とセンサーを動かす */
+    fun acquireMotion() = motionMonitor.acquire()
+    fun releaseMotion() = motionMonitor.release()
+
+    /** 最高速度・距離・時間を 0 に戻す */
+    fun resetTrip() = motionMonitor.resetTrip()
+
+    /** 位置情報の権限が変わったとき：権限を確認し直し、GPS の監視をやり直す */
+    fun onMotionPermissionResult() {
+        refreshPermissions()
+        motionMonitor.restart()
+    }
     fun stopNetwork() = networkMonitor.stop()
 
     /** カレンダーパネル用：期間内の予定 */
