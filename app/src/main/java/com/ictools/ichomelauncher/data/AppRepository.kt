@@ -26,6 +26,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.Collator
 
+/** アプリのショートカット 1 件（表示名と、開くための情報） */
+data class AppShortcut(val label: String, val info: android.content.pm.ShortcutInfo)
+
 /** ドロワー・ターミナルで扱うアプリ1件分の情報 */
 data class AppEntry(
     val label: String,
@@ -140,6 +143,37 @@ class AppRepository(context: Context, private val scope: CoroutineScope) {
     }
 
     /** アプリ情報（設定アプリ）を開く */
+    /**
+     * アプリのショートカット（長押しメニューの「新しいメッセージ」など）を最大 [max] 件返す（v0.12.0〜）。
+     * ホームアプリに設定されているときだけ取得できる。取れないときは空。
+     */
+    suspend fun shortcutsOf(app: AppEntry, max: Int = 4): List<AppShortcut> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!launcherApps.hasShortcutHostPermission()) return@runCatching emptyList()
+            val query = LauncherApps.ShortcutQuery()
+                .setPackage(app.component.packageName)
+                .setActivity(app.component)
+                .setQueryFlags(
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
+                )
+            launcherApps.getShortcuts(query, app.user).orEmpty()
+                .filter { it.isEnabled }
+                // アプリが決めた順（静的 → 動的の rank 順）
+                .sortedWith(compareBy<android.content.pm.ShortcutInfo>({ !it.isDeclaredInManifest }, { it.rank }))
+                .distinctBy { it.id }
+                .take(max)
+                .map { AppShortcut((it.shortLabel ?: it.longLabel ?: it.id).toString(), it) }
+        }.getOrDefault(emptyList())
+    }
+
+    /** ショートカットを開く */
+    fun startShortcut(shortcut: AppShortcut): Boolean = runCatching {
+        launcherApps.startShortcut(shortcut.info, null, null)
+        true
+    }.getOrDefault(false)
+
     fun openAppInfo(app: AppEntry): Boolean = runCatching {
         launcherApps.startAppDetailsActivity(app.component, app.user, null, null)
     }.isSuccess

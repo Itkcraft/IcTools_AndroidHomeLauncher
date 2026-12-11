@@ -1,6 +1,14 @@
 package com.ictools.ichomelauncher.ui.favorites
 
+import android.os.SystemClock
 import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.border
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.graphics.graphicsLayer
+import com.ictools.ichomelauncher.data.AppShortcut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -63,6 +71,15 @@ import com.ictools.ichomelauncher.ui.theme.SmallCutShape
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+/** お気に入りパネルから呼ぶ、長押しメニュー・バッジ用の情報と操作（v0.12.0〜） */
+class FavoriteActions(
+    val badges: Map<String, Int>,                              // パッケージ名 → 今出ている通知の件数
+    val loadShortcuts: suspend (AppEntry) -> List<AppShortcut>, // アプリのショートカット
+    val openShortcut: (AppShortcut) -> Unit,
+    val remove: (AppEntry) -> Unit,                            // お気に入りから外す
+    val openAppInfo: (AppEntry) -> Unit
+)
+
 private val GRID_CELL_MIN_WIDTH = 76.dp
 private val GRID_CELL_HEIGHT = 86.dp
 private val LIST_ROW_HEIGHT = 42.dp
@@ -82,7 +99,8 @@ fun FavoritesPanel(
     categories: CategoryData,
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
     onLaunch: (AppEntry) -> Unit,
-    onReorder: (List<String>) -> Unit
+    onReorder: (List<String>) -> Unit,
+    actions: FavoriteActions
 ) {
     // ---- 種類のタブ（お気に入りにある種類だけ。設定で非表示にできる） ----
     var selectedTab by rememberSaveable { mutableStateOf<String?>(null) }  // null は「すべて」
@@ -181,7 +199,7 @@ fun FavoritesPanel(
                 label = "favorites-tab"
             ) { t ->
                 val list = if (t == tab) shown else if (t == null) favorites else favorites.filter { categories.of(it) == t }
-                ReorderableGrid(list, columns, cellW, cellH, grid, loadIcon, onLaunch, onReorder)
+                ReorderableGrid(list, columns, cellW, cellH, grid, loadIcon, onLaunch, onReorder, actions)
             }
         }
     }
@@ -199,7 +217,8 @@ private fun ReorderableGrid(
     grid: Boolean,
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
     onLaunch: (AppEntry) -> Unit,
-    onReorder: (List<String>) -> Unit
+    onReorder: (List<String>) -> Unit,
+    actions: FavoriteActions
 ) {
     val density = LocalDensity.current
     val cellWpx = with(density) { cellW.toPx() }
@@ -210,6 +229,12 @@ private fun ReorderableGrid(
     var dragKey by remember { mutableStateOf<String?>(null) }
     var dragPos by remember { mutableStateOf(Offset.Zero) }   // 指の位置（一覧全体の座標）
     var grabOffset by remember { mutableStateOf(Offset.Zero) } // 指とセル左上のずれ
+    // 長押ししたまま動かさずに離したら、並び替えではなくメニューを出す（v0.12.0〜）
+    var dragDistance by remember { mutableStateOf(0f) }
+    var menuKey by remember { mutableStateOf<String?>(null) }
+    // 押している間のセル（押したセルを少し縮めて、押したことが分かるように）
+    var pressedKey by remember { mutableStateOf<String?>(null) }
+    val moveSlop = with(density) { 10.dp.toPx() }
 
     // 保存された並びが変わったら反映（ドラッグ中は上書きしない）
     LaunchedEffect(favorites) { if (dragKey == null) order = favorites }
@@ -229,8 +254,17 @@ private fun ReorderableGrid(
     }
 
     fun finishDrag() {
-        if (dragKey != null) onReorder(order.map { it.key })
+        val key = dragKey
+        if (key != null) {
+            if (dragDistance < moveSlop) {
+                // ほとんど動かしていない：メニューを開く（並びは変わっていないので保存しない）
+                menuKey = key
+            } else {
+                onReorder(order.map { it.key })
+            }
+        }
         dragKey = null
+        pressedKey = null
     }
 
     val rows = (order.size + columns - 1) / columns
@@ -241,7 +275,21 @@ private fun ReorderableGrid(
                 .height(cellH * rows + 24.dp)
                 // タップで起動
                 .pointerInput(columns, cellWpx, cellHpx) {
-                    detectTapGestures(onTap = { pos -> indexAt(pos, clamp = false)?.let { onLaunch(order[it]) } })
+                    // 押し始めた時刻（長押し→離した時は、メニューか並び替えなので起動しない）
+                    var pressStart = 0L
+                    detectTapGestures(
+                        onPress = { pos ->
+                            pressStart = SystemClock.uptimeMillis()
+                            pressedKey = indexAt(pos, clamp = false)?.let { order[it].key }
+                            tryAwaitRelease()
+                            if (dragKey == null) pressedKey = null
+                        },
+                        onTap = { pos ->
+                            if (SystemClock.uptimeMillis() - pressStart < viewConfiguration.longPressTimeoutMillis) {
+                                indexAt(pos, clamp = false)?.let { onLaunch(order[it]) }
+                            }
+                        }
+                    )
                 }
                 // 長押し → ドラッグで並び替え
                 .pointerInput(columns, cellWpx, cellHpx) {
@@ -249,6 +297,7 @@ private fun ReorderableGrid(
                         onDragStart = { pos ->
                             val i = indexAt(pos, clamp = false) ?: return@detectDragGesturesAfterLongPress
                             dragKey = order[i].key
+                            dragDistance = 0f
                             dragPos = pos
                             grabOffset = pos - cellTopLeft(i)
                         },
@@ -258,6 +307,9 @@ private fun ReorderableGrid(
                         val key = dragKey ?: return@detectDragGesturesAfterLongPress
                         change.consume()
                         dragPos += amount
+                        dragDistance += amount.getDistance()
+                        // 少し動かすまでは並べ替えない（メニューを出したいときに位置がずれないように）
+                        if (dragDistance < moveSlop) return@detectDragGesturesAfterLongPress
                         // 指の下のセルへ移動（指の位置は一覧全体の座標なので並び替えでずれない）
                         val from = order.indexOfFirst { it.key == key }
                         val to = indexAt(dragPos, clamp = true) ?: return@detectDragGesturesAfterLongPress
@@ -276,6 +328,16 @@ private fun ReorderableGrid(
                         IntOffset(target.x.roundToInt(), target.y.roundToInt()),
                         label = "favorite-cell"
                     )
+                    // 押している間・つかんでいる間は少し縮める／つかんだら少し大きく
+                    val scale by animateFloatAsState(
+                        when {
+                            dragging && dragDistance >= moveSlop -> 1.08f
+                            app.key == pressedKey -> 0.9f
+                            else -> 1f
+                        },
+                        animationSpec = tween(110),
+                        label = "favorite-press"
+                    )
                     val offset = if (dragging) {
                         val p = dragPos - grabOffset
                         IntOffset(p.x.roundToInt(), p.y.roundToInt())
@@ -287,15 +349,19 @@ private fun ReorderableGrid(
                             .offset { offset }
                             .size(cellW, cellH)
                             .zIndex(if (dragging) 1f else 0f)
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
                             .padding(2.dp)
                             .background(if (dragging) IhlColors.Line else Color.Transparent, SmallCutShape)
                     ) {
-                        if (grid) GridCell(app, loadIcon) else ListCell(app, loadIcon)
+                        val badge = actions.badges[app.component.packageName] ?: 0
+                        if (grid) GridCell(app, cellW, badge, loadIcon) else ListCell(app, badge, loadIcon)
+                        // 長押しメニュー（ショートカット・お気に入りから外す・アプリ情報）
+                        FavoriteMenu(app, expanded = menuKey == app.key, onDismiss = { menuKey = null }, actions = actions)
                     }
                 }
             }
             Text(
-                "長押ししてドラッグで並び替え",
+                "長押しでメニュー・そのままドラッグで並び替え",
                 color = IhlColors.TextDim,
                 fontSize = 10.sp,
                 modifier = Modifier.offset { IntOffset(0, (rows * cellHpx).roundToInt() + 4) }
@@ -305,13 +371,15 @@ private fun ReorderableGrid(
 }
 
 @Composable
-private fun GridCell(app: AppEntry, loadIcon: suspend (AppEntry, Int) -> ImageBitmap?) {
+private fun GridCell(app: AppEntry, cellW: Dp, badge: Int, loadIcon: suspend (AppEntry, Int) -> ImageBitmap?) {
+    // セルが広いときはアイコンも大きく（42〜56dp）
+    val iconSize = (cellW * 0.55f).coerceIn(42.dp, 56.dp)
     Column(
         Modifier.fillMaxSize().padding(top = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top
     ) {
-        AppIcon(app, 42.dp, loadIcon)
+        BadgedIcon(app, iconSize, badge, loadIcon)
         Spacer(Modifier.height(4.dp))
         Text(
             app.label,
@@ -325,12 +393,74 @@ private fun GridCell(app: AppEntry, loadIcon: suspend (AppEntry, Int) -> ImageBi
 }
 
 @Composable
-private fun ListCell(app: AppEntry, loadIcon: suspend (AppEntry, Int) -> ImageBitmap?) {
+private fun ListCell(app: AppEntry, badge: Int, loadIcon: suspend (AppEntry, Int) -> ImageBitmap?) {
     Row(Modifier.fillMaxSize().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        AppIcon(app, 30.dp, loadIcon)
+        BadgedIcon(app, 30.dp, badge, loadIcon)
         Spacer(Modifier.width(10.dp))
         Text(app.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // リスト表示では件数を文字でも出す
+        if (badge > 0) Text("$badge ", color = IhlColors.Accent, fontSize = 11.sp)
         Text("≡", color = IhlColors.TextDim)
+    }
+}
+
+/** アイコンの右上に、今出ている通知の件数のバッジを付ける（0 件なら付けない） */
+@Composable
+private fun BadgedIcon(app: AppEntry, size: Dp, badge: Int, loadIcon: suspend (AppEntry, Int) -> ImageBitmap?) {
+    Box(Modifier.size(size)) {
+        AppIcon(app, size, loadIcon)
+        if (badge > 0) {
+            val wire = IhlColors.BorderFocused
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 5.dp, y = (-4).dp)
+                    .widthIn(min = 16.dp)
+                    .height(16.dp)
+                    .background(Color(0xFF101010), SmallCutShape)
+                    .border(1.dp, wire, SmallCutShape)
+                    .padding(horizontal = 3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (badge > 99) "99+" else badge.toString(), color = IhlColors.Accent, fontSize = 9.sp, lineHeight = 10.sp)
+            }
+        }
+    }
+}
+
+/** 長押しメニュー：アプリのショートカット（あれば）・お気に入りから外す・アプリ情報 */
+@Composable
+private fun FavoriteMenu(app: AppEntry, expanded: Boolean, onDismiss: () -> Unit, actions: FavoriteActions) {
+    // メニューを開いたときだけショートカットを読む
+    val shortcuts by produceState<List<AppShortcut>?>(null, expanded, app.key) {
+        value = if (expanded) actions.loadShortcuts(app) else null
+    }
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        Text(app.label, color = IhlColors.TextDim, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        shortcuts.orEmpty().forEach { sc ->
+            DropdownMenuItem(
+                text = { Text(sc.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                onClick = {
+                    onDismiss()
+                    actions.openShortcut(sc)
+                }
+            )
+        }
+        if (!shortcuts.isNullOrEmpty()) HorizontalDivider(color = IhlColors.Line)
+        DropdownMenuItem(
+            text = { Text("お気に入りから外す") },
+            onClick = {
+                onDismiss()
+                actions.remove(app)
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("アプリ情報") },
+            onClick = {
+                onDismiss()
+                actions.openAppInfo(app)
+            }
+        )
     }
 }
 

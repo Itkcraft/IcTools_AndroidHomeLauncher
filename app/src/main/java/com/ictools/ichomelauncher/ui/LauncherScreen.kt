@@ -42,6 +42,7 @@ import com.ictools.ichomelauncher.ui.html.HtmlActions
 import com.ictools.ichomelauncher.ui.html.HtmlPanel
 import com.ictools.ichomelauncher.ui.sound.SoundPanel
 import com.ictools.ichomelauncher.ui.help.HelpPanel
+import com.ictools.ichomelauncher.ui.favorites.FavoriteActions
 import com.ictools.ichomelauncher.ui.favorites.FavoritesPanel
 import com.ictools.ichomelauncher.ui.history.HistoryActions
 import com.ictools.ichomelauncher.ui.history.HistoryData
@@ -51,6 +52,7 @@ import com.ictools.ichomelauncher.ui.media.MediaPanel
 import com.ictools.ichomelauncher.ui.media.MediaPanelState
 import com.ictools.ichomelauncher.ui.memo.MemoPanel
 import com.ictools.ichomelauncher.ui.motion.CompassPanel
+import com.ictools.ichomelauncher.ui.motion.HeadingPanel
 import com.ictools.ichomelauncher.ui.motion.MotionActions
 import com.ictools.ichomelauncher.ui.motion.SpeedPanel
 import com.ictools.ichomelauncher.ui.network.NetworkActions
@@ -328,7 +330,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
 
         PanelIds.PATTERN -> PatternPanel()
 
-        PanelIds.COMPASS, PanelIds.SPEED -> {
+        PanelIds.COMPASS, PanelIds.SPEED, PanelIds.HEADING -> {
             val motion by vm.motion.collectAsStateWithLifecycle()
             val motionActions = remember(vm) {
                 MotionActions(
@@ -340,10 +342,10 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     openAppInfo = openAppInfo
                 )
             }
-            if (id == PanelIds.COMPASS) {
-                CompassPanel(motion, permissions, motionActions)
-            } else {
-                SpeedPanel(motion, permissions, motionActions)
+            when (id) {
+                PanelIds.COMPASS -> CompassPanel(motion, permissions, motionActions)
+                PanelIds.SPEED -> SpeedPanel(motion, permissions, motionActions)
+                else -> HeadingPanel(motion, permissions, motionActions)
             }
         }
 
@@ -408,6 +410,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             }
             val settings by vm.settings.collectAsStateWithLifecycle()
             val categories by vm.categories.collectAsStateWithLifecycle()
+            val badges by vm.notificationCounts.collectAsStateWithLifecycle()
             FavoritesPanel(
                 favorites = favorites,
                 grid = settings.favoritesGrid,
@@ -416,7 +419,14 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                 categories = categories,
                 loadIcon = vm::loadIcon,
                 onLaunch = { vm.launchApp(it) },
-                onReorder = vm::reorderFavorites
+                onReorder = vm::reorderFavorites,
+                actions = FavoriteActions(
+                    badges = badges,
+                    loadShortcuts = vm::shortcutsOf,
+                    openShortcut = { vm.startShortcut(it) },
+                    remove = vm::removeFavorite,
+                    openAppInfo = { vm.openAppInfo(it) }
+                )
             )
         }
 

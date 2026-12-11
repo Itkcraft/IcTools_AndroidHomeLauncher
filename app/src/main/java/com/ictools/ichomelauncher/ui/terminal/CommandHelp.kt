@@ -56,6 +56,7 @@ object CommandHelp {
                 e("html", "HTML ビューア（追加した HTML を表示）", "html"),
                 e("compass", "コンパス（磁気センサー＋GPS の進行方向）", "compass"),
                 e("speed | spd", "速度メーター（GPS）", "speed", "spd"),
+                e("heading | hdg", "帯状の方位計（FPS ゲーム風）", "heading", "hdg"),
                 e("trip reset", "速度メーターの最高速度・距離・時間を 0 に", "trip", insert = "trip reset"),
                 e("dash", "ダッシュボード配置（ターミナル・速度・コンパス・時計を並べる）", "dash"),
                 e("?", "ヘルプパネル", "?"),

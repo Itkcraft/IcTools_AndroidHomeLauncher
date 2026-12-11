@@ -419,3 +419,148 @@ private fun formatHms(ms: Long): String {
     val s = ms / 1000
     return "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
 }
+
+// ================================================================
+// 帯状の方位計（FPS ゲーム風、v0.12.0〜）
+// ================================================================
+
+/**
+ * 帯状の方位計パネル：横に流れる目盛りの帯と、真ん中の今の方位。
+ * 方位の取り方はコンパスと同じ（止まっているときは磁気センサー、動いているときは GPS の進行方向）。
+ * パネルに高さがあるときは、下に方位の出どころと速度も出す。
+ */
+@Composable
+fun HeadingPanel(state: MotionState, permissions: PermissionState, actions: MotionActions) {
+    KeepMonitoring(actions, permissions.fineLocation)
+    BoxWithConstraints(Modifier.fillMaxSize().padding(start = 6.dp, top = 4.dp, end = 6.dp, bottom = 14.dp)) {
+        val boxH = maxHeight.value
+        // 下の情報行は高さに余裕があるときだけ（帯を優先する）
+        val showInfo = boxH >= 78f
+        Column(Modifier.fillMaxSize()) {
+            HeadingTape(state.heading, Modifier.fillMaxWidth().weight(1f))
+            if (showInfo) {
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "src ${state.headingSource.label}",
+                        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    // GPS の位置が取れているときだけ速度を出す
+                    if (state.hasFix) {
+                        Text("%.0f km/h".format(state.speedKmh), color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 方位の帯。今の方位が真ん中に来るように目盛りが左右に流れる。
+ * ・5° ごとに短い目盛り、15° ごとに長い目盛りと数字、45° ごとに方位の文字（N は強調色）
+ * ・帯の端に行くほど薄くして、帯が奥に回り込んでいるように見せる
+ * ・上の真ん中に 3 桁の方位を枠付きで出し、下向きの三角で帯の今の位置を指す
+ */
+@Composable
+private fun HeadingTape(heading: Float?, modifier: Modifier) {
+    val measurer = rememberTextMeasurer()
+    val baseStyle = LocalTextStyle.current
+    val wire = IhlColors.BorderFocused
+    val line = IhlColors.Line
+    val dim = IhlColors.TextDim
+    val accent = IhlColors.Accent
+    val bright = Color(0xFFCFCFCF)
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val now = heading ?: 0f
+        // 見える角度の幅：パネルの幅に合わせて 60°〜160°（1° あたり約 4dp）
+        val spanDeg = (w / 4.dp.toPx()).coerceIn(60f, 160f)
+        val pxPerDeg = w / spanDeg
+
+        // ---- 上：今の方位の数字（枠付き） ----
+        val readoutH = h * 0.42f
+        val readoutSize = (readoutH * 0.62f).coerceIn(12.sp.toPx(), 40.sp.toPx())
+        val readoutText = if (heading == null) "---" else "%03d".format(Math.round(now) % 360)
+        val readoutLayout = measurer.measure(readoutText, baseStyle.copy(color = accent, fontSize = readoutSize.toSp()))
+        val boxW = readoutLayout.size.width + 14.dp.toPx()
+        val boxTop = 1.dp.toPx()
+        val boxBottom = readoutH - 2.dp.toPx()
+        drawRect(
+            wire,
+            topLeft = Offset(cx - boxW / 2f, boxTop),
+            size = Size(boxW, boxBottom - boxTop),
+            style = Stroke(1.dp.toPx())
+        )
+        drawText(
+            readoutLayout,
+            topLeft = Offset(cx - readoutLayout.size.width / 2f, (boxTop + boxBottom) / 2f - readoutLayout.size.height / 2f)
+        )
+
+        // ---- 帯：基準線と目盛り ----
+        val tapeTop = readoutH + 4.dp.toPx()
+        val restH = h - tapeTop
+        val longTick = restH * 0.32f
+        val shortTick = restH * 0.16f
+        val labelSize = (restH * 0.3f).coerceIn(8.sp.toPx(), 20.sp.toPx())
+        val labelY = tapeTop + longTick + labelSize * 0.75f
+        drawLine(line, Offset(0f, tapeTop), Offset(w, tapeTop), strokeWidth = 1.dp.toPx())
+
+        // 端に行くほど薄く（真ん中 1.0 → 端 0.15）
+        fun fade(x: Float): Float {
+            val t = abs(x - cx) / (w / 2f)
+            return (1f - t * t * 0.85f).coerceIn(0f, 1f)
+        }
+
+        val first = (kotlin.math.floor((now - spanDeg / 2f) / 5f) * 5f).toInt()
+        val last = (kotlin.math.ceil((now + spanDeg / 2f) / 5f) * 5f).toInt()
+        var d = first
+        while (d <= last) {
+            val x = cx + (d - now) * pxPerDeg
+            if (x in -20f..(w + 20f)) {
+                val norm = ((d % 360) + 360) % 360
+                val major = norm % 15 == 0
+                val alpha = fade(x)
+                val tickColor = (if (major) wire else line).copy(alpha = alpha)
+                drawLine(
+                    tickColor,
+                    Offset(x, tapeTop),
+                    Offset(x, tapeTop + if (major) longTick else shortTick),
+                    strokeWidth = (if (major) 1.5f else 1f).dp.toPx()
+                )
+                if (major) {
+                    // 45° ごとは方位の文字、それ以外の 15° ごとは数字
+                    val name = when (norm) {
+                        0 -> "N"; 45 -> "NE"; 90 -> "E"; 135 -> "SE"
+                        180 -> "S"; 225 -> "SW"; 270 -> "W"; 315 -> "NW"
+                        else -> null
+                    }
+                    val color = when {
+                        norm == 0 -> accent
+                        name != null && norm % 90 == 0 -> bright
+                        name != null -> dim
+                        else -> dim
+                    }.copy(alpha = alpha)
+                    val text = name ?: norm.toString()
+                    val fs = if (name != null) labelSize else labelSize * 0.78f
+                    drawCentered(measurer, text, baseStyle.copy(color = color, fontSize = fs.toSp()), Offset(x, labelY))
+                }
+            }
+            d += 5
+        }
+
+        // ---- 真ん中：今の位置を指す下向きの三角と線 ----
+        if (heading != null) {
+            val tri = Path().apply {
+                val tw = 6.dp.toPx()
+                moveTo(cx, tapeTop + 1.dp.toPx())
+                lineTo(cx - tw, tapeTop - tw + 1.dp.toPx())
+                lineTo(cx + tw, tapeTop - tw + 1.dp.toPx())
+                close()
+            }
+            drawPath(tri, accent)
+            drawLine(accent, Offset(cx, tapeTop), Offset(cx, tapeTop + longTick * 1.1f), strokeWidth = 2.dp.toPx())
+        }
+    }
+}

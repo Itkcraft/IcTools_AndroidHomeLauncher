@@ -37,6 +37,8 @@ import com.ictools.ichomelauncher.data.AliasRepository
 import com.ictools.ichomelauncher.data.CategoryData
 import com.ictools.ichomelauncher.data.CategoryRepository
 import com.ictools.ichomelauncher.data.FavoritesRepository
+import com.ictools.ichomelauncher.data.ActiveNotifications
+import com.ictools.ichomelauncher.data.AppShortcut
 import com.ictools.ichomelauncher.data.HtmlAddResult
 import com.ictools.ichomelauncher.data.HtmlEntry
 import com.ictools.ichomelauncher.data.HtmlLibrary
@@ -497,7 +499,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             closed(PanelIds.HTML, min(w - 32f, 380f), min(540f, h * 0.7f), h * 0.08f, 14),
             closed(PanelIds.COMPASS, min(w - 32f, 300f), min(360f, h * 0.6f), h * 0.1f, 15),
             closed(PanelIds.SPEED, min(w - 32f, 300f), min(400f, h * 0.65f), h * 0.1f, 16),
-            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 17)
+            closed(PanelIds.HEADING, min(w - 32f, 420f), 130f, h * 0.06f, 17),
+            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 18)
         ).map { clamp(it) }
     }
 
@@ -777,6 +780,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.OPEN_HTML -> openPanel(PanelIds.HTML)
             GestureAction.OPEN_COMPASS -> openPanel(PanelIds.COMPASS)
             GestureAction.OPEN_SPEED -> openPanel(PanelIds.SPEED)
+            GestureAction.OPEN_HEADING -> openPanel(PanelIds.HEADING)
             GestureAction.LAYOUT_DASH -> applyDashboard()
             GestureAction.MEDIA_PLAY_PAUSE -> mediaRepository.playPause()
             GestureAction.MEDIA_NEXT -> mediaRepository.next()
@@ -992,6 +996,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun uninstall(app: AppEntry): Boolean = appRepository.uninstall(app)
 
     fun openAppInfo(app: AppEntry): Boolean = appRepository.openAppInfo(app)
+
+    /** アプリのショートカット（お気に入りの長押しメニュー用、v0.12.0〜） */
+    suspend fun shortcutsOf(app: AppEntry): List<AppShortcut> = appRepository.shortcutsOf(app)
+
+    fun startShortcut(shortcut: AppShortcut): Boolean = appRepository.startShortcut(shortcut)
+
+    /** 今出ている通知のアプリごとの件数（お気に入りのバッジ用、v0.12.0〜） */
+    val notificationCounts: StateFlow<Map<String, Int>> = ActiveNotifications.counts
 
     // ---- カメラ・ライト・ファイル ----
 

@@ -4,7 +4,7 @@
 
 - ホーム画面上の表示名：**IHL**
 - パッケージ名：`com.ictools.ichomelauncher`
-- バージョン：**v0.11.1**（ベータ版）
+- バージョン：**v0.12.0**（ベータ版）
 - 作者：IcTools
 - 対応 OS：Android 12（API 31）以降／縦・横画面（端末の自動回転に従う。設定で縦固定にもできる）
 
@@ -13,7 +13,7 @@
 ## 機能
 
 - OS の壁紙をそのまま表示し、ウィンドウ背後のぼかし（端末が対応している場合）とスモーク（暗さ）を重ねる
-- フローティングパネル（Terminal / Apps / Settings / Media / Schedule / History / Memo / Clock / Calendar / Status / Network / Favorites / Pad / Sound / Help / Pattern / HTML / Compass / Speed）
+- フローティングパネル（Terminal / Apps / Settings / Media / Schedule / History / Memo / Clock / Calendar / Status / Network / Favorites / Pad / Sound / Help / Pattern / HTML / Compass / Speed / Heading）
   - タイトルバーのドラッグで移動、右下の三角ハンドルでリサイズ（最小 160×120dp）
   - タッチしたパネルが最前面になる
   - タイトルバーの `⋮` から位置・サイズを固定できる（固定中のパネルは閉じられない）
@@ -25,6 +25,8 @@
 - ターミナルからコマンドやアプリ名でアプリを起動
 - アプリドロワー（検索付き、インストール／アンインストールを自動反映）
 - メディアパネル：曲情報（停止後・再起動後も表示）、再生／一時停止・前後・シーク、キュー表示、EQ、音楽波形（要「通知へのアクセス」）
+  - ジャケット写真の色に合わせて光彩・波形・シークバーの色が変わる。横長のパネルではジャケットが左、操作が右に並ぶ
+  - 再生中は曲名が流れる。シークバーはタップかドラッグで移動、残り時間も表示。±10 秒ボタン（パネルの幅が足りるとき）
 - スケジュールパネル：今日から数日分のカレンダーの予定（要カレンダー読み取り権限）
 - ヒストリーパネル：アプリ起動履歴／コマンド履歴／通知履歴をタブで切り替え
 - メモパネル：付箋のように 1 メモ＝1 パネルで何枚でも貼れる
@@ -32,12 +34,15 @@
 - 稼働状況パネル：RAM・バッテリー・発熱・ストレージ・稼働時間・最近使ったアプリ
 - 通信パネル：Wi-Fi／モバイルの接続状態・電波強度・リンク速度・SSID
 - お気に入りパネル：よく使うアプリをグリッド／リストで表示、長押しドラッグで並び替え、種類で絞り込み（`< 種類 >` か左右スワイプで切り替え、設定で ON/OFF）
+  - 未読の通知の数をアイコンの右上に表示（要「通知へのアクセス」）
+  - 長押ししてそのまま離すとメニュー：アプリのショートカット（最大 4 つ。IHL を既定のホームアプリにしているときだけ）、お気に入りから外す、アプリ情報
 - アプリの種類分け：アプリの申告カテゴリから自動で分類、Apps パネルの長押しで変更・自分で種類を作成
 - 音量・明るさパネル：音量4種類と明るさ・自動調整
 - HTML ビューア：ファイルピッカーで追加した HTML を表示（JavaScript・localStorage・WebAudio・振動が使える。1 ファイルにまとめた HTML 向け。一覧は再起動後も残る）
 - コンパスパネル：方位の文字盤・16 方位・緯度経度・高度。止まっているときは磁気センサー（真北に補正）、動いているときは GPS の進行方向を使う
 - 速度メーターパネル：GPS の速度を弧のメーターと数字で表示。最高・平均速度、距離、動いていた時間、高度、精度、衛星数
   - コンパス・速度メーターは横長のパネルにすると左右、縦長にすると上下に並び替わる
+- 方位テープパネル（Heading）：FPS ゲームの画面上部にあるような帯状の方位計。今の方位の 3 桁の数字、5° ごとの目盛り、8 方位の文字（方位の取り方はコンパスと同じ）
   - GPS・センサーは表示している間だけ動かす（隠れている間の距離は数えない）
 - パターンパネル：パターン認証のような点をなぞって線をつなぐ手遊び（3×3〜5×5）
 - ヘルプパネル：コマンドをカテゴリと検索で探し、タップでターミナルに入力
@@ -82,6 +87,7 @@
 | `html` | HTML ビューアを開く |
 | `compass` | コンパスパネルを開く |
 | `speed` / `spd` | 速度メーターパネルを開く |
+| `heading` / `hdg` | 方位テープパネルを開く |
 | `trip reset` | 速度メーターの最高速度・距離・時間を 0 に戻す |
 | `dash` | ダッシュボード配置にする（今の向き） |
 | `help` / `help 3` / `help calc` | ヘルプ（ページ表示／コマンドの説明） |
@@ -116,7 +122,7 @@
 | `pinch_in` | 画面全体 | `none` |
 | `pinch_out` | 画面全体 | `close_focused` |
 
-選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_compass` / `open_speed` / `layout_dash` / `new_memo` / `close_focused` / `close_all`
+選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_compass` / `open_speed` / `open_heading` / `layout_dash` / `new_memo` / `close_focused` / `close_all`
 
 - 画面端のシステムジェスチャー領域（ホーム・戻る）で始まったスワイプは無視します
 - Pad パネルでは、背景とは別に tap / swipe（上下左右）/ double_tap / long_press の割り当てを設定できます（設定パネルの「タッチパッド」）
