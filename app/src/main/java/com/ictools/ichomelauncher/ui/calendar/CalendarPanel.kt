@@ -178,12 +178,15 @@ fun CalendarPanel(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 380.dp && maxWidth > maxHeight * 1.25f
+        // 中の Row から参照できるよう、先に取り出しておく
+        val boxW = maxWidth
+        val boxH = maxHeight
+        val wide = boxW >= 380.dp && boxW > boxH * 1.25f
         if (wide) {
             // 横長：月を左、予定を右。それぞれ別にスクロールする
             Row(Modifier.fillMaxSize().padding(start = 8.dp, top = 4.dp, end = 8.dp, bottom = 20.dp)) {
                 // 月の幅は、6 段のマス（縦横比 1.15）＋見出し約 60dp が高さに収まる大きさまで（広げすぎない）
-                val gridW = minOf(maxWidth * 0.58f, (maxHeight - 60.dp) * (7f * 1.15f / 6f)).coerceAtLeast(220.dp)
+                val gridW = minOf(boxW * 0.58f, (boxH - 60.dp) * (7f * 1.15f / 6f)).coerceAtLeast(220.dp)
                 Column(Modifier.width(gridW).fillMaxHeight().verticalScroll(rememberScrollState())) { monthPart() }
                 Box(Modifier.padding(horizontal = 6.dp).width(1.dp).fillMaxHeight().background(IhlColors.Line))
                 Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) { eventsPart() }
