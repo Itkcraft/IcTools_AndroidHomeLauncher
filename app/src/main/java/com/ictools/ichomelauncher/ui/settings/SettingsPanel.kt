@@ -1,5 +1,6 @@
 package com.ictools.ichomelauncher.ui.settings
 
+import com.ictools.ichomelauncher.data.RefreshRateMode
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -90,7 +91,7 @@ class SettingsActions(
     val applyDashboard: () -> Unit,
     val setFavoritesCategoryTabs: (Boolean) -> Unit,
     // v0.13.0〜
-    val setHighRefreshRate: (Boolean) -> Unit,
+    val setRefreshRate: (RefreshRateMode) -> Unit,
     val setAnimations: (Boolean) -> Unit,
     val setSounds: (UiSoundSettings) -> Unit,
     val pickSound: (UiSoundEvent, Uri) -> Unit,
@@ -101,7 +102,16 @@ class SettingsActions(
     val setMusicPulse: (Boolean) -> Unit,
     val setPadTrail: (Boolean) -> Unit,
     val setPhoneMount: (PhoneMount) -> Unit,
-    val setSpeedScale: (SpeedScale) -> Unit
+    val setSpeedScale: (SpeedScale) -> Unit,
+    // v0.14.1〜
+    val setPowerSave: (Boolean) -> Unit = {},
+    val setPowerSaveAuto: (Boolean) -> Unit = {}
+)
+
+/** 省電力モードの今の状態（v0.14.1〜） */
+data class PowerSaveInfo(
+    val active: Boolean = false,     // 省電力モードが効いているか
+    val systemSaver: Boolean = false // 端末のバッテリーセーバーが ON か
 )
 
 /** 設定パネルの中身：表示／操作／音／パネル／情報 のタブ（v0.14.0〜） */
@@ -111,7 +121,8 @@ fun SettingsPanel(
     blurAvailable: Boolean,
     permissions: PermissionState,
     rates: DisplayRates,
-    actions: SettingsActions
+    actions: SettingsActions,
+    power: PowerSaveInfo = PowerSaveInfo()
 ) {
     // 項目が増えたので、5 つのタブに分ける（v0.14.0〜）
     var tab by rememberSaveable { mutableStateOf(SettingsTab.DISPLAY) }
@@ -139,7 +150,7 @@ fun SettingsPanel(
                     .padding(start = 10.dp, top = 4.dp, end = 10.dp, bottom = 24.dp)
             ) {
                 when (tab) {
-                    SettingsTab.DISPLAY -> DisplayTab(settings, blurAvailable, permissions, rates, actions)
+                    SettingsTab.DISPLAY -> DisplayTab(settings, blurAvailable, permissions, rates, actions, power)
                     SettingsTab.CONTROL -> ControlTab(settings, blurAvailable, permissions, rates, actions)
                     SettingsTab.SOUND -> SoundTab(settings, blurAvailable, permissions, rates, actions)
                     SettingsTab.PANELS -> PanelsTab(settings, blurAvailable, permissions, rates, actions)
@@ -167,8 +178,36 @@ private fun ColumnScope.DisplayTab(
     blurAvailable: Boolean,
     permissions: PermissionState,
     rates: DisplayRates,
-    actions: SettingsActions
+    actions: SettingsActions,
+    power: PowerSaveInfo
 ) {
+    // ---- 省電力モード（v0.14.1〜） ----
+    SectionHeader("省電力モード")
+    Text(
+        when {
+            power.active && power.systemSaver && !settings.powerSave -> "いま ON（端末のバッテリーセーバーと連動）"
+            power.active -> "いま ON"
+            else -> "いま OFF"
+        },
+        color = if (power.active) IhlColors.Accent else IhlColors.TextDim
+    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("省電力モード", Modifier.weight(1f))
+        ToggleButton(settings.powerSave) { actions.setPowerSave(it) }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("バッテリーセーバーと連動", Modifier.weight(1f))
+        ToggleButton(settings.powerSaveAuto) { actions.setPowerSaveAuto(it) }
+    }
+    Text(
+        "ON の間は、リフレッシュレートを 60Hz にし、背景のぼかし・アニメーション・枠の光・音楽の波形と枠の光・Pad の指の跡を止めます。" +
+            "下の設定はそのまま残り、OFF に戻すと元どおりです。GPS・コンパスは変えません。ターミナルの eco でも切り替えられます",
+        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+    )
+    if (power.active) {
+        Text("省電力モード中は、下の一部の設定が一時的に効きません", color = IhlColors.Accent, fontSize = 10.sp, lineHeight = 13.sp)
+    }
+
     // ---- 背景 ----
     SectionHeader("背景")
     val bg = settings.background
@@ -203,13 +242,17 @@ private fun ColumnScope.DisplayTab(
     // ---- 画面・演出（v0.13.0〜） ----
     SectionHeader("画面・演出")
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("高リフレッシュレート", Modifier.weight(1f))
-        ToggleButton(settings.highRefreshRate) { actions.setHighRefreshRate(it) }
+        Text("リフレッシュレート", Modifier.weight(1f))
+        OptionDropdown(
+            current = settings.refreshRate.label,
+            options = RefreshRateMode.entries.map { it.label to it },
+            onSelect = actions.setRefreshRate
+        )
     }
     val rateText = if (rates.max > 0f) "今 %.0fHz ／ この端末の最大 %.0fHz".format(rates.current, rates.max) else "リフレッシュレートを取得できません"
     Text(rateText, color = IhlColors.TextDim, fontSize = 11.sp)
     Text(
-        "ON：IHL を表示している間、画面を最大のリフレッシュレートで動かすよう OS に頼みます（電池の減りが早くなります）。実際に切り替わるかは端末の設定しだいです",
+        "IHL を表示している間、選んだリフレッシュレートで動かすよう OS に頼みます。60Hz は電池が長持ち、最大はなめらかですが電池の減りが早くなります。実際に切り替わるかは端末の設定しだいです",
         color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
     )
     Spacer(Modifier.height(8.dp))

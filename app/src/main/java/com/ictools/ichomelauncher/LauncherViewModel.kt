@@ -1,5 +1,10 @@
 package com.ictools.ichomelauncher
 
+import com.ictools.ichomelauncher.data.RefreshRateMode
+import android.os.PowerManager
+import android.content.IntentFilter
+import android.content.Context
+import android.content.BroadcastReceiver
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -158,9 +163,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** インストール済みアプリ一覧 */
     val apps: StateFlow<List<AppEntry>> = appRepository.apps
 
-    /** 背景・ジェスチャー等の設定 */
-    val settings: StateFlow<LauncherSettings> = settingsRepository.settings
+    /** 保存されている設定そのもの（設定パネル用。省電力モードで止めているものも元の値のまま） */
+    val rawSettings: StateFlow<LauncherSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, LauncherSettings())
+
+    // ---- 省電力モード（v0.14.1〜） ----
+
+    private val powerManager = application.getSystemService(PowerManager::class.java)
+    private val _systemPowerSave = MutableStateFlow(powerManager?.isPowerSaveMode == true)
+
+    /** 端末のバッテリーセーバーが ON か */
+    val systemPowerSave: StateFlow<Boolean> = _systemPowerSave.asStateFlow()
+
+    // バッテリーセーバーの切り替えを受け取る
+    private val powerSaveReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            _systemPowerSave.value = powerManager?.isPowerSaveMode == true
+        }
+    }
+
+    /** 省電力モードが効いているか（手動 ON、または連動 ON でバッテリーセーバー中） */
+    val powerSaving: StateFlow<Boolean> = combine(rawSettings, _systemPowerSave) { s, system ->
+        s.powerSave || (s.powerSaveAuto && system)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** 実際に使う設定（省電力モード中は、止めるものを止めた値。保存はしない） */
+    val settings: StateFlow<LauncherSettings> = combine(rawSettings, powerSaving) { s, saving ->
+        if (saving) s.powerSaved() else s
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, LauncherSettings())
 
     /** 端末／現在の状態でウィンドウぼかしが使えるか（Activity から更新される） */
     private val _blurAvailable = MutableStateFlow(true)
@@ -298,6 +328,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         override fun openPanel(id: String) = this@LauncherViewModel.openPanel(id)
         override fun applyDashboard() = this@LauncherViewModel.applyDashboard()
         override fun resetTrip() = this@LauncherViewModel.resetTrip()
+        override fun powerSaveStatus(): String {
+            val raw = rawSettings.value
+            val state = if (powerSaving.value) "on" else "off"
+            val why = when {
+                !powerSaving.value -> ""
+                raw.powerSave -> " (manual)"
+                else -> " (battery saver)"
+            }
+            return "eco: $state$why  manual=${if (raw.powerSave) "on" else "off"}  auto=${if (raw.powerSaveAuto) "on" else "off"}"
+        }
+        override fun setPowerSave(on: Boolean) { this@LauncherViewModel.setPowerSave(on) }
+        override fun setPowerSaveAuto(on: Boolean) { this@LauncherViewModel.setPowerSaveAuto(on) }
         override fun closePanel(id: String) = this@LauncherViewModel.closePanel(id)
         override fun memos() = _memos.value.values.toList()
         override fun newMemo(text: String) = this@LauncherViewModel.newMemo(text)
@@ -1180,7 +1222,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // ---- 画面のリフレッシュレート・アニメーション（v0.13.0〜） ----
 
-    fun setHighRefreshRate(enabled: Boolean) = viewModelScope.launch { settingsRepository.setHighRefreshRate(enabled) }
+    fun setRefreshRate(mode: RefreshRateMode) = viewModelScope.launch { settingsRepository.setRefreshRate(mode) }
+    fun setPowerSave(enabled: Boolean) = viewModelScope.launch { settingsRepository.setPowerSave(enabled) }
+    fun setPowerSaveAuto(enabled: Boolean) = viewModelScope.launch { settingsRepository.setPowerSaveAuto(enabled) }
     fun setAnimations(enabled: Boolean) = viewModelScope.launch { settingsRepository.setAnimations(enabled) }
     fun setSpeedScale(scale: SpeedScale) = viewModelScope.launch { settingsRepository.setSpeedScale(scale) }
     fun setPhoneMount(mount: PhoneMount) = viewModelScope.launch { settingsRepository.setPhoneMount(mount) }
@@ -1323,6 +1367,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     init {
+        // バッテリーセーバーの切り替えを受け取る（システムの通知なので NOT_EXPORTED でも届く）
+        runCatching {
+            app.registerReceiver(powerSaveReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), Context.RECEIVER_NOT_EXPORTED)
+        }
         // 操作音の設定が変わったら読み込み直す（差し替えた音だけ）
         viewModelScope.launch {
             settings.map { it.sounds }.distinctUntilChanged().collect { uiSounds.apply(it) }
@@ -1349,6 +1397,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        runCatching { app.unregisterReceiver(powerSaveReceiver) }
         appRepository.close()
         mediaRepository.stop()
         calendarRepository.stopObserving()

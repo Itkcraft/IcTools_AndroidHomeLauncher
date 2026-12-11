@@ -85,8 +85,22 @@ class SystemStatus(context: Context) {
             storageTotal = stat.totalBytes,
             storageFree = stat.availableBytes,
             uptimeMs = SystemClock.elapsedRealtime(),
-            recentApps = if (Permissions.hasUsageStats(appContext)) recentApps() else null
+            recentApps = if (Permissions.hasUsageStats(appContext)) cachedRecentApps() else null
         )
+    }
+
+    // 最近使ったアプリは読むのが重いので、30 秒は前の結果を使う（v0.14.1〜：2 秒ごとに読んでいた）
+    @Volatile private var recentCache: List<AppUsage>? = null
+    @Volatile private var recentCachedAt = 0L
+
+    private fun cachedRecentApps(): List<AppUsage> {
+        val now = SystemClock.elapsedRealtime()
+        val cached = recentCache
+        if (cached != null && now - recentCachedAt < RECENT_CACHE_MS) return cached
+        return recentApps().also {
+            recentCache = it
+            recentCachedAt = now
+        }
     }
 
     /** 今日の使用時間が長い順のアプリ（最大 8 件） */
@@ -108,6 +122,8 @@ class SystemStatus(context: Context) {
             }
     }.getOrDefault(emptyList())
 }
+
+private const val RECENT_CACHE_MS = 30_000L
 
 /** 発熱状態の表示名 */
 fun thermalLabel(status: Int): String = when (status) {

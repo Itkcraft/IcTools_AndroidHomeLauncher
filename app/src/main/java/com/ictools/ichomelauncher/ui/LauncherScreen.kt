@@ -71,6 +71,7 @@ import com.ictools.ichomelauncher.ui.network.NetworkPanel
 import com.ictools.ichomelauncher.ui.panel.FloatingPanel
 import com.ictools.ichomelauncher.ui.schedule.SchedulePanel
 import com.ictools.ichomelauncher.ui.settings.SettingsActions
+import com.ictools.ichomelauncher.ui.settings.PowerSaveInfo
 import com.ictools.ichomelauncher.ui.settings.SettingsPanel
 import com.ictools.ichomelauncher.ui.status.StatusPanel
 import com.ictools.ichomelauncher.ui.terminal.TerminalPanel
@@ -263,14 +264,18 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
         }
 
         PanelIds.SETTINGS -> {
-            val settings by vm.settings.collectAsStateWithLifecycle()
+            // 設定パネルには保存されている値そのものを出す（省電力モードで止めているものも元の値で）
+            val settings by vm.rawSettings.collectAsStateWithLifecycle()
             val blurAvailable by vm.blurAvailable.collectAsStateWithLifecycle()
             val rates by vm.displayRates.collectAsStateWithLifecycle()
+            val powerSaving by vm.powerSaving.collectAsStateWithLifecycle()
+            val systemPowerSave by vm.systemPowerSave.collectAsStateWithLifecycle()
             SettingsPanel(
                 settings = settings,
                 blurAvailable = blurAvailable,
                 permissions = permissions,
                 rates = rates,
+                power = PowerSaveInfo(active = powerSaving, systemSaver = systemPowerSave),
                 actions = SettingsActions(
                     setBlurEnabled = { vm.setBlurEnabled(it) },
                     setBlurRadius = { vm.setBlurRadius(it) },
@@ -296,7 +301,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setRotationEnabled = { vm.setRotationEnabled(it) },
                     applyDashboard = vm::applyDashboard,
                     setFavoritesCategoryTabs = { vm.setFavoritesCategoryTabs(it) },
-                    setHighRefreshRate = { vm.setHighRefreshRate(it) },
+                    setRefreshRate = { vm.setRefreshRate(it) },
                     setAnimations = { vm.setAnimations(it) },
                     setSounds = { vm.setSounds(it) },
                     pickSound = vm::pickSound,
@@ -306,7 +311,9 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setMusicPulse = { vm.setMusicPulse(it) },
                     setPadTrail = { vm.setPadTrail(it) },
                     setPhoneMount = { vm.setPhoneMount(it) },
-                    setSpeedScale = { vm.setSpeedScale(it) }
+                    setSpeedScale = { vm.setSpeedScale(it) },
+                    setPowerSave = { vm.setPowerSave(it) },
+                    setPowerSaveAuto = { vm.setPowerSaveAuto(it) }
                 )
             )
         }

@@ -1,5 +1,6 @@
 package com.ictools.ichomelauncher.ui.clock
 
+import com.ictools.ichomelauncher.ui.common.rememberIsStarted
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
@@ -44,9 +45,10 @@ import kotlin.math.min
 @Composable
 fun ClockPanel(animate: Boolean = true) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    // 秒の切り替わりに合わせて更新
-    LaunchedEffect(Unit) {
-        while (true) {
+    // 秒の切り替わりに合わせて更新（IHL が裏に回っている間は止める：v0.14.1〜）
+    val started = rememberIsStarted()
+    LaunchedEffect(started) {
+        while (started) {
             now = System.currentTimeMillis()
             delay(1000 - now % 1000)
         }

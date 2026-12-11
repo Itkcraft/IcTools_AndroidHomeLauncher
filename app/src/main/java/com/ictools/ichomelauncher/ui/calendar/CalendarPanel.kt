@@ -1,5 +1,6 @@
 package com.ictools.ichomelauncher.ui.calendar
 
+import com.ictools.ichomelauncher.ui.common.rememberIsStarted
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,6 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +54,7 @@ import java.util.Locale
 /**
  * カレンダーパネル：月表示。今日を枠で強調し、予定のある日に点を付ける。
  * 日付をタップするとその日の予定を下に表示する（カレンダー権限がある場合）。
+ * 横長のパネルでは、月を左・予定を右に並べる（v0.14.1〜）。
  */
 @Composable
 fun CalendarPanel(
@@ -62,14 +67,17 @@ fun CalendarPanel(
 ) {
     // 表示中の月（今月からの差）
     var monthOffset by rememberSaveable { mutableIntStateOf(0) }
-    var selectedDay by rememberSaveable { mutableLongStateOf(-1L) }
+    // 最初は今日を選んだ状態にする（v0.14.1〜：開いてすぐ今日の予定が見える）
+    var selectedDay by rememberSaveable { mutableLongStateOf(startOfDay(System.currentTimeMillis())) }
 
     // 日付が変わったら今日の枠を移すため、1 分ごとに今日を確認
     var today by remember { mutableLongStateOf(startOfDay(System.currentTimeMillis())) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000)
+    // IHL が裏に回っている間は止め、戻ったらすぐ確認する（v0.14.1〜）
+    val started = rememberIsStarted()
+    LaunchedEffect(started) {
+        while (started) {
             today = startOfDay(System.currentTimeMillis())
+            delay(60_000)
         }
     }
 
@@ -88,7 +96,8 @@ fun CalendarPanel(
     }
     val eventsByDay = remember(events) { events.groupBy { it.dayKey() } }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 8.dp, top = 4.dp, end = 8.dp, bottom = 20.dp)) {
+    // 月の部分（年月・曜日・日付のマス）
+    val monthPart: @Composable ColumnScope.() -> Unit = {
         // ---- 年月と前後の月 ----
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("<", color = IhlColors.Accent, modifier = Modifier.clickable { monthOffset-- }.padding(8.dp))
@@ -145,7 +154,9 @@ fun CalendarPanel(
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(IhlColors.Line))
+    }
+    // 予定の部分（選んだ日の予定・権限の案内）
+    val eventsPart: @Composable ColumnScope.() -> Unit = {
         // ---- 予定 ----
         if (!hasAccess) {
             val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onPermissionResult() }
@@ -163,6 +174,26 @@ fun CalendarPanel(
             dayEvents.forEach { e -> EventLine(e) { onOpenEvent(e) } }
         } else {
             Text("tap a day to see events", color = IhlColors.TextDim, fontSize = 11.sp)
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 380.dp && maxWidth > maxHeight * 1.25f
+        if (wide) {
+            // 横長：月を左、予定を右。それぞれ別にスクロールする
+            Row(Modifier.fillMaxSize().padding(start = 8.dp, top = 4.dp, end = 8.dp, bottom = 20.dp)) {
+                // 月の幅は、6 段のマス（縦横比 1.15）＋見出し約 60dp が高さに収まる大きさまで（広げすぎない）
+                val gridW = minOf(maxWidth * 0.58f, (maxHeight - 60.dp) * (7f * 1.15f / 6f)).coerceAtLeast(220.dp)
+                Column(Modifier.width(gridW).fillMaxHeight().verticalScroll(rememberScrollState())) { monthPart() }
+                Box(Modifier.padding(horizontal = 6.dp).width(1.dp).fillMaxHeight().background(IhlColors.Line))
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) { eventsPart() }
+            }
+        } else {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 8.dp, top = 4.dp, end = 8.dp, bottom = 20.dp)) {
+                monthPart()
+                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(IhlColors.Line))
+                eventsPart()
+            }
         }
     }
 }

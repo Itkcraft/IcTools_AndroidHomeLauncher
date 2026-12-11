@@ -1,5 +1,6 @@
 package com.ictools.ichomelauncher.ui.weather
 
+import com.ictools.ichomelauncher.ui.common.rememberIsStarted
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -86,10 +87,12 @@ private val BoltColor = Color(0xFFFFE066)
 @Composable
 fun WeatherPanel(state: WeatherState, permissions: PermissionState, animations: Boolean, actions: WeatherActions) {
     val hasPermission = permissions.coarseLocation || permissions.fineLocation
-    // 表示中だけ取り直しを続ける
-    DisposableEffect(hasPermission) {
-        if (hasPermission) actions.acquire()
-        onDispose { if (hasPermission) actions.release() }
+    // 表示中で、かつ IHL が画面に見えている間だけ取り直しを続ける（v0.14.1〜）
+    val started = rememberIsStarted()
+    val active = hasPermission && started
+    DisposableEffect(active) {
+        if (active) actions.acquire()
+        onDispose { if (active) actions.release() }
     }
     if (!hasPermission) {
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {

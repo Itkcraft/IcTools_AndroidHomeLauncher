@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
@@ -58,6 +65,8 @@ class DrawerActions(
 /**
  * ドロワーパネルの中身：検索欄とアプリ一覧（タップで起動、長押しでメニュー）。
  * 検索していないときは、新しくインストールされたアプリを先頭の「NEW」欄に出す。
+ * v0.14.1〜：検索はひらがな／カタカナ・全角／半角・大文字／小文字を区別しない。
+ * キーボードの検索ボタンで先頭のアプリを起動。× で検索を消す。横に広いパネルでは複数列。
  */
 @Composable
 fun DrawerPanel(
@@ -70,8 +79,8 @@ fun DrawerPanel(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(apps, query) {
-        val q = query.trim()
-        if (q.isEmpty()) apps else apps.filter { it.label.contains(q, ignoreCase = true) }
+        val q = normalizeForSearch(query.trim())
+        if (q.isEmpty()) apps else apps.filter { normalizeForSearch(it.label).contains(q) }
     }
 
     Column(Modifier.fillMaxSize().padding(8.dp)) {
@@ -83,15 +92,29 @@ fun DrawerPanel(
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
             if (query.isEmpty()) Text("search...", color = IhlColors.TextDim)
-            BasicTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                textStyle = IhlTextStyle,
-                cursorBrush = SolidColor(IhlColors.Accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = IhlTextStyle,
+                    cursorBrush = SolidColor(IhlColors.Accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    // 検索ボタンで、絞り込んだ先頭のアプリを起動する
+                    keyboardActions = KeyboardActions(onSearch = {
+                        if (query.isNotBlank()) filtered.firstOrNull()?.let(actions.launch)
+                    }),
+                    modifier = Modifier.weight(1f)
+                )
+                // 検索を消すボタン
+                if (query.isNotEmpty()) {
+                    Text(
+                        "×",
+                        color = IhlColors.TextDim,
+                        modifier = Modifier.clickable { query = "" }.padding(start = 8.dp)
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text("${filtered.size} apps", color = IhlColors.TextDim)
@@ -99,17 +122,37 @@ fun DrawerPanel(
 
         // ---- アプリ一覧 ----
         val newKeys = remember(newApps) { newApps.map { it.key }.toSet() }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            // 新しいアプリ（検索中は出さない）
-            if (query.isBlank() && newApps.isNotEmpty()) {
-                item(key = "header-new") { SectionLabel("NEW (${newApps.size})") }
-                items(newApps, key = { "new-" + it.key }) { app ->
-                    AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = true, categories = categories, actions = actions)
+        val showNew = query.isBlank() && newApps.isNotEmpty()
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // 1 列あたり 200dp 以上とれるなら列を増やす（最大 4 列）
+            val columns = (maxWidth / 200.dp).toInt().coerceIn(1, 4)
+            if (columns == 1) {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    // 新しいアプリ（検索中は出さない）
+                    if (showNew) {
+                        item(key = "header-new") { SectionLabel("NEW (${newApps.size})") }
+                        items(newApps, key = { "new-" + it.key }) { app ->
+                            AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = true, categories = categories, actions = actions)
+                        }
+                        item(key = "header-all") { SectionLabel("ALL") }
+                    }
+                    items(filtered, key = { it.key }) { app ->
+                        AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions)
+                    }
                 }
-                item(key = "header-all") { SectionLabel("ALL") }
-            }
-            items(filtered, key = { it.key }) { app ->
-                AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions)
+            } else {
+                LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize()) {
+                    if (showNew) {
+                        item(key = "header-new", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("NEW (${newApps.size})") }
+                        gridItems(newApps, key = { "new-" + it.key }) { app ->
+                            AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = true, categories = categories, actions = actions)
+                        }
+                        item(key = "header-all", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("ALL") }
+                    }
+                    gridItems(filtered, key = { it.key }) { app ->
+                        AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions)
+                    }
+                }
             }
         }
     }
@@ -204,4 +247,18 @@ private fun AppRow(
             }
         }
     }
+}
+
+/**
+ * 検索用に文字をそろえる（v0.14.1〜）：全角／半角（NFKC）・大文字／小文字・カタカナ→ひらがな。
+ * 例：「ｸﾛｰﾑ」「クローム」「くろーむ」が同じになる
+ */
+internal fun normalizeForSearch(text: String): String {
+    val n = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC).lowercase()
+    val sb = StringBuilder(n.length)
+    for (c in n) {
+        // カタカナ（ァ〜ヶ）はひらがなに
+        sb.append(if (c in '\u30A1'..'\u30F6') (c - 0x60) else c)
+    }
+    return sb.toString()
 }

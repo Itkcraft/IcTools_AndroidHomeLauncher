@@ -13,6 +13,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -22,6 +26,17 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+/**
+ * IHL が画面に見えている（STARTED 以上）かどうか（v0.14.1〜）。
+ * 時計や天気などの定期的な更新を、IHL が裏に回っている間は止めるのに使う（電池の節約）。
+ */
+@Composable
+fun rememberIsStarted(): Boolean {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val state by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    return state.isAtLeast(Lifecycle.State.STARTED)
+}
 
 /** ワイヤーフレーム風のボタン */
 @Composable

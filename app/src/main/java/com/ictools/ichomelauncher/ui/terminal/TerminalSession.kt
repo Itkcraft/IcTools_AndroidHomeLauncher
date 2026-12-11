@@ -33,6 +33,10 @@ interface TerminalHost {
     fun applyDashboard()
     /** 速度メーターの最高速度・距離・時間を 0 に戻す */
     fun resetTrip()
+    /** 省電力モードの状態（eco コマンド。v0.14.1〜） */
+    fun powerSaveStatus(): String
+    fun setPowerSave(on: Boolean)
+    fun setPowerSaveAuto(on: Boolean)
     /** パネルを閉じる。固定中で閉じられなければ false */
     fun closePanel(id: String): Boolean
     fun memos(): List<Memo>
@@ -85,7 +89,7 @@ class TerminalSession(
             "memo", "memos", "clock", "calendar", "status", "network", "net", "favorites", "favs", "fav", "pad",
             "uninstall", "info", "new",
             "camera", "assist", "light", "ls", "cd", "pwd", "cp", "mv", "mkdir", "rm", "find",
-            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "heading", "hdg", "games", "game", "weather", "wx", "track", "trip", "dash", "?",
+            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "heading", "hdg", "games", "game", "weather", "wx", "track", "trip", "dash", "eco", "?",
             "clear", "close", "exit", "version"
         )
 
@@ -186,6 +190,7 @@ class TerminalSession(
                 "weather", "wx" -> { host.openPanel(PanelIds.WEATHER); return }
                 "track" -> { host.openPanel(PanelIds.TRACK); return }
                 "trip" -> { print("usage: trip reset"); return }
+                "eco" -> { print(host.powerSaveStatus()); return }
                 "dash" -> { host.applyDashboard(); print("dashboard layout"); return }
                 "alias" -> { listAliases(); return }
                 "vol" -> { showVolumes(); return }
@@ -248,6 +253,14 @@ class TerminalSession(
             "timer" -> timer(argument)
             "alarm" -> alarm(argument)
             "vol" -> volCommand(args)
+            // 省電力モード（v0.14.1〜）：eco on / eco off / eco auto on / eco auto off
+            "eco" -> when (argument.trim().lowercase().split(Regex("\\s+")).joinToString(" ")) {
+                "on" -> { host.setPowerSave(true); print("eco: manual on") }
+                "off" -> { host.setPowerSave(false); print("eco: manual off（auto の設定はそのまま）") }
+                "auto on" -> { host.setPowerSaveAuto(true); print("eco: auto on（バッテリーセーバー中は省電力モード）") }
+                "auto off" -> { host.setPowerSaveAuto(false); print("eco: auto off") }
+                else -> print("usage: eco [on|off|auto on|auto off]")
+            }
             "trip" -> if (argument.lowercase() == "reset") {
                 host.resetTrip()
                 print("trip reset")

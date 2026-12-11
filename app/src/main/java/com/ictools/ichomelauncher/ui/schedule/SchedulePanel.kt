@@ -1,5 +1,6 @@
 package com.ictools.ichomelauncher.ui.schedule
 
+import com.ictools.ichomelauncher.ui.common.rememberIsStarted
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,17 +65,19 @@ fun SchedulePanel(
     }
 
     // 1 分ごとに現在時刻を更新（終わった予定を薄く表示する・日付が変わったら読み直す）
+    // IHL が裏に回っている間は止め、戻ったらすぐ確認する（v0.14.1〜）
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        var today = startOfDay(now)
-        while (true) {
-            delay(60_000)
+    var shownDay by remember { mutableLongStateOf(startOfDay(now)) }
+    val started = rememberIsStarted()
+    LaunchedEffect(started) {
+        while (started) {
             now = System.currentTimeMillis()
             val newToday = startOfDay(now)
-            if (newToday != today) {
-                today = newToday
+            if (newToday != shownDay) {
+                shownDay = newToday
                 onDayChanged()
             }
+            delay(60_000)
         }
     }
 

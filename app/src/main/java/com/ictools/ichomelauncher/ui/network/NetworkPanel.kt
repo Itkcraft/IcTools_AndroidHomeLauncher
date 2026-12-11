@@ -1,5 +1,6 @@
 package com.ictools.ichomelauncher.ui.network
 
+import com.ictools.ichomelauncher.ui.common.rememberIsStarted
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,9 +37,11 @@ class NetworkActions(
 /** 通信パネル：Wi-Fi／モバイルの接続状態・電波強度・リンク速度・SSID。表示中だけ監視する */
 @Composable
 fun NetworkPanel(snapshot: NetworkSnapshot, permissions: PermissionState, actions: NetworkActions) {
-    DisposableEffect(Unit) {
-        actions.start()
-        onDispose { actions.stop() }
+    // IHL が裏に回っている間は監視を止める（v0.14.1〜）
+    val started = rememberIsStarted()
+    DisposableEffect(started) {
+        if (started) actions.start()
+        onDispose { if (started) actions.stop() }
     }
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         actions.onPermissionResult()

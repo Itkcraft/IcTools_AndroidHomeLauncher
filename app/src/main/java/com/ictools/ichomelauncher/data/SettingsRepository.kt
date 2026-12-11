@@ -109,6 +109,17 @@ enum class SpeedScale(val id: String, val label: String, val fixedMax: Int?) {
     }
 }
 
+/** 画面のリフレッシュレート（v0.14.1〜。v0.13.0〜v0.14.0 は「高リフレッシュレート」の ON/OFF だった） */
+enum class RefreshRateMode(val id: String, val label: String) {
+    SYSTEM("system", "端末に任せる"),
+    HZ60("60", "60Hz に固定"),
+    MAX("max", "端末の最大");
+
+    companion object {
+        fun fromId(id: String?): RefreshRateMode? = entries.firstOrNull { it.id == id }
+    }
+}
+
 /** 操作音の設定（v0.13.0〜） */
 data class UiSoundSettings(
     val enabled: Boolean = false,                 // 操作音を鳴らす（既定は OFF）
@@ -131,15 +142,35 @@ data class LauncherSettings(
     val scheduleDays: Int = DEFAULT_SCHEDULE_DAYS,
     val appearance: Appearance = Appearance(),
     val media: MediaSettings = MediaSettings(),
-    val highRefreshRate: Boolean = false,         // 画面を端末の最大リフレッシュレートで動かす（v0.13.0〜）
+    val refreshRate: RefreshRateMode = RefreshRateMode.SYSTEM, // 画面のリフレッシュレート（v0.14.1〜）
     val animations: Boolean = true,               // パネルの開閉などのアニメーション（v0.13.0〜）
     val borderSweep: Boolean = true,              // パネルの枠をときどき光が走る（v0.14.0〜）
     val musicPulse: Boolean = true,               // 音楽に合わせてフォーカス中の枠が光る（v0.14.0〜、要マイク権限）
     val padTrail: Boolean = true,                 // Pad パネルで指の跡を光の線で残す（v0.14.0〜）
     val phoneMount: PhoneMount = PhoneMount.AUTO, // スマホの置き方（コンパスの基準。v0.14.0〜）
     val speedScale: SpeedScale = SpeedScale.AUTO, // 速度メーターの目盛りの上限（v0.14.0〜）
+    val powerSave: Boolean = false,               // 省電力モードを手動で ON（v0.14.1〜）
+    val powerSaveAuto: Boolean = true,            // 端末のバッテリーセーバー中は省電力モードにする（v0.14.1〜）
     val sounds: UiSoundSettings = UiSoundSettings()
 ) {
+    /** 端末の最大で動かすか（ゲームパネルの表示用） */
+    val highRefreshRate: Boolean get() = refreshRate == RefreshRateMode.MAX
+
+    /**
+     * 省電力モードで止めるものを止めた設定（v0.14.1〜）。保存はしない（元の設定はそのまま残る）。
+     * リフレッシュレートは 60Hz、背景のぼかし・アニメーション・枠の光・音楽の波形と枠の光・Pad の指の跡を OFF。
+     * GPS・コンパスは運転中に使うので変えない
+     */
+    fun powerSaved(): LauncherSettings = copy(
+        refreshRate = RefreshRateMode.HZ60,
+        background = background.copy(blurEnabled = false),
+        media = media.copy(visualizerEnabled = false),
+        animations = false,
+        borderSweep = false,
+        musicPulse = false,
+        padTrail = false
+    )
+
     companion object {
         const val DEFAULT_SCHEDULE_DAYS = 7
         const val DEFAULT_GRID_SIZE = 16
@@ -176,7 +207,10 @@ class SettingsRepository(private val context: Context) {
     private val keyShowQueue = booleanPreferencesKey("media_show_queue")
     private val keyVisualizer = booleanPreferencesKey("media_visualizer")
     private val keyVisualizerMode = stringPreferencesKey("media_visualizer_mode")
-    private val keyHighRefresh = booleanPreferencesKey("high_refresh_rate")
+    private val keyHighRefresh = booleanPreferencesKey("high_refresh_rate")   // v0.14.0 まで（読むだけ）
+    private val keyRefreshMode = stringPreferencesKey("refresh_rate_mode")
+    private val keyPowerSave = booleanPreferencesKey("power_save")
+    private val keyPowerSaveAuto = booleanPreferencesKey("power_save_auto")
     private val keyAnimations = booleanPreferencesKey("animations")
     private val keyBorderSweep = booleanPreferencesKey("border_sweep")
     private val keyMusicPulse = booleanPreferencesKey("music_pulse")
@@ -225,13 +259,17 @@ class SettingsRepository(private val context: Context) {
             scheduleDays = days,
             appearance = appearance,
             media = media,
-            highRefreshRate = this[keyHighRefresh] ?: false,
+            // v0.14.0 までの ON/OFF しか無ければ、ON を「端末の最大」として読む
+            refreshRate = RefreshRateMode.fromId(this[keyRefreshMode])
+                ?: if (this[keyHighRefresh] == true) RefreshRateMode.MAX else RefreshRateMode.SYSTEM,
             animations = this[keyAnimations] ?: true,
             borderSweep = this[keyBorderSweep] ?: true,
             musicPulse = this[keyMusicPulse] ?: true,
             padTrail = this[keyPadTrail] ?: true,
             phoneMount = PhoneMount.fromId(this[keyPhoneMount]),
             speedScale = SpeedScale.fromId(this[keySpeedScale]),
+            powerSave = this[keyPowerSave] ?: false,
+            powerSaveAuto = this[keyPowerSaveAuto] ?: true,
             sounds = UiSoundSettings(
                 enabled = this[keySoundsEnabled] ?: false,
                 volume = (this[keySoundsVolume] ?: 0.6f).coerceIn(0f, 1f),
@@ -315,8 +353,16 @@ class SettingsRepository(private val context: Context) {
         context.ihlDataStore.edit { it[keyFavoritesTabs] = enabled }
     }
 
-    suspend fun setHighRefreshRate(enabled: Boolean) {
-        context.ihlDataStore.edit { it[keyHighRefresh] = enabled }
+    suspend fun setRefreshRate(mode: RefreshRateMode) {
+        context.ihlDataStore.edit { it[keyRefreshMode] = mode.id }
+    }
+
+    suspend fun setPowerSave(enabled: Boolean) {
+        context.ihlDataStore.edit { it[keyPowerSave] = enabled }
+    }
+
+    suspend fun setPowerSaveAuto(enabled: Boolean) {
+        context.ihlDataStore.edit { it[keyPowerSaveAuto] = enabled }
     }
 
     suspend fun setAnimations(enabled: Boolean) {

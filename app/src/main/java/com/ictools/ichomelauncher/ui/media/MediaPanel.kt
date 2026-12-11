@@ -1,5 +1,6 @@
 package com.ictools.ichomelauncher.ui.media
 
+import com.ictools.ichomelauncher.ui.common.rememberIsStarted
 import android.Manifest
 import android.os.SystemClock
 import android.graphics.Bitmap
@@ -487,9 +488,10 @@ private fun ProgressBar(
     thin: Boolean = false      // 線とつまみを細く（小さいパネル用）
 ) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    // 再生中は 0.5 秒ごとに表示を更新
-    LaunchedEffect(media.isPlaying, media.positionUpdatedAt) {
-        while (media.isPlaying) {
+    // 再生中は 0.5 秒ごとに表示を更新（IHL が裏に回っている間は止める：v0.14.1〜）
+    val started = rememberIsStarted()
+    LaunchedEffect(media.isPlaying, media.positionUpdatedAt, started) {
+        while (media.isPlaying && started) {
             now = SystemClock.elapsedRealtime()
             delay(500)
         }

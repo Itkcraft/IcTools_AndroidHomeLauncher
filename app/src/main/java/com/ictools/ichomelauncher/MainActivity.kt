@@ -1,5 +1,6 @@
 package com.ictools.ichomelauncher
 
+import com.ictools.ichomelauncher.data.RefreshRateMode
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
     private val blurListener = Consumer<Boolean> { enabled -> viewModel.setBlurAvailable(enabled) }
 
     // 高リフレッシュレートの設定（v0.13.0〜）。ディスプレイの状態が変わったときにも当て直す
-    private var highRefresh = false
+    private var refreshMode = RefreshRateMode.SYSTEM
 
     // ディスプレイのモード（リフレッシュレート）が変わったら表示用の値を更新する
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -98,11 +99,11 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 高リフレッシュレート：ON なら同じ解像度で一番高いリフレッシュレートのモードを選ぶ
+        // リフレッシュレート：端末に任せる／60Hz／端末の最大（省電力モード中は 60Hz）
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.settings.map { it.highRefreshRate }.distinctUntilChanged().collect { enabled ->
-                    highRefresh = enabled
+                viewModel.settings.map { it.refreshRate }.distinctUntilChanged().collect { mode ->
+                    refreshMode = mode
                     applyRefreshRate()
                 }
             }
@@ -162,17 +163,22 @@ class MainActivity : ComponentActivity() {
     // ---- 高リフレッシュレート（v0.13.0〜） ----
 
     /**
-     * 今の解像度で選べるモードのうち一番高いリフレッシュレートを、このウィンドウの希望として OS に伝える。
-     * OFF なら希望を取り消して OS 任せに戻す。実際に切り替わるかは OS・端末の設定しだい
+     * 今の解像度で選べるモードから、設定に合うリフレッシュレートのものを、このウィンドウの希望として OS に伝える。
+     * 「端末の最大」は一番高いもの、「60Hz」は 60Hz に一番近いもの（v0.14.1〜）。
+     * 「端末に任せる」なら希望を取り消して OS 任せに戻す。実際に切り替わるかは OS・端末の設定しだい
      */
     private fun applyRefreshRate() {
         val d = runCatching { display }.getOrNull() ?: return
         val current = d.mode
-        val best = d.supportedModes
+        val sameSize = d.supportedModes
             .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
-            .maxByOrNull { it.refreshRate }
+        val target = when (refreshMode) {
+            RefreshRateMode.SYSTEM -> null
+            RefreshRateMode.HZ60 -> sameSize.minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }
+            RefreshRateMode.MAX -> sameSize.maxByOrNull { it.refreshRate }
+        }
         val lp = window.attributes
-        val wanted = if (highRefresh && best != null) best.modeId else 0
+        val wanted = target?.modeId ?: 0
         if (lp.preferredDisplayModeId != wanted) {
             lp.preferredDisplayModeId = wanted
             window.attributes = lp
