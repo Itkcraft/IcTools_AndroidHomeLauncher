@@ -121,10 +121,13 @@ private fun GpsNotice(permissions: PermissionState, actions: MotionActions, comp
 fun CompassPanel(state: MotionState, permissions: PermissionState, actions: MotionActions) {
     KeepMonitoring(actions, permissions.fineLocation)
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 8.dp, top = 6.dp, end = 8.dp, bottom = 20.dp)) {
-        val wide = maxWidth.value > maxHeight.value * WIDE_RATIO
+        // 中の Row / Column から参照できるよう、パネル内の大きさを先に取り出しておく
+        val boxW = maxWidth.value
+        val boxH = maxHeight.value
+        val wide = boxW > boxH * WIDE_RATIO
         if (wide) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                CompassDial(state.heading, Modifier.size(maxHeight))
+                CompassDial(state.heading, Modifier.size(boxH.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     CompassInfo(state, permissions, actions)
@@ -132,7 +135,7 @@ fun CompassPanel(state: MotionState, permissions: PermissionState, actions: Moti
             }
         } else {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                val dial: Dp = min(maxWidth.value, maxHeight.value * 0.62f).dp
+                val dial: Dp = min(boxW, boxH * 0.62f).dp
                 CompassDial(state.heading, Modifier.size(dial))
                 Spacer(Modifier.height(6.dp))
                 Column(Modifier.fillMaxWidth()) { CompassInfo(state, permissions, actions) }
@@ -250,7 +253,10 @@ fun SpeedPanel(state: MotionState, permissions: PermissionState, actions: Motion
     KeepMonitoring(actions, permissions.fineLocation)
     val gpsReady = permissions.fineLocation && permissions.locationEnabled
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 8.dp, top = 6.dp, end = 8.dp, bottom = 20.dp)) {
-        val wide = maxWidth.value > maxHeight.value * WIDE_RATIO
+        // 中の Row / Column から参照できるよう、パネル内の大きさを先に取り出しておく
+        val boxW = maxWidth.value
+        val boxH = maxHeight.value
+        val wide = boxW > boxH * WIDE_RATIO
         if (!gpsReady) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Text("SPEED", color = IhlColors.Accent)
@@ -259,7 +265,7 @@ fun SpeedPanel(state: MotionState, permissions: PermissionState, actions: Motion
             }
         } else if (wide) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                SpeedGauge(state, Modifier.size(min(maxHeight.value, maxWidth.value * 0.6f).dp))
+                SpeedGauge(state, Modifier.size(min(boxH, boxW * 0.6f).dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     SpeedStats(state, twoColumns = false, actions = actions)
@@ -267,8 +273,8 @@ fun SpeedPanel(state: MotionState, permissions: PermissionState, actions: Motion
             }
         } else {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                SpeedGauge(state, Modifier.size(min(maxWidth.value, maxHeight.value * 0.62f).dp))
-                Column(Modifier.fillMaxWidth()) { SpeedStats(state, twoColumns = maxWidth.value >= 220f, actions = actions) }
+                SpeedGauge(state, Modifier.size(min(boxW, boxH * 0.62f).dp))
+                Column(Modifier.fillMaxWidth()) { SpeedStats(state, twoColumns = boxW >= 220f, actions = actions) }
             }
         }
     }
