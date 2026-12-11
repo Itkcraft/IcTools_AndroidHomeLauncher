@@ -85,7 +85,7 @@ class TerminalSession(
             "memo", "memos", "clock", "calendar", "status", "network", "net", "favorites", "favs", "fav", "pad",
             "uninstall", "info", "new",
             "camera", "assist", "light", "ls", "cd", "pwd", "cp", "mv", "mkdir", "rm", "find",
-            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "heading", "hdg", "games", "game", "trip", "dash", "?",
+            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "heading", "hdg", "games", "game", "weather", "wx", "trip", "dash", "?",
             "clear", "close", "exit", "version"
         )
 
@@ -183,6 +183,7 @@ class TerminalSession(
                 "speed", "spd" -> { host.openPanel(PanelIds.SPEED); return }
                 "heading", "hdg" -> { host.openPanel(PanelIds.HEADING); return }
                 "games", "game" -> { host.openPanel(PanelIds.GAMES); return }
+                "weather", "wx" -> { host.openPanel(PanelIds.WEATHER); return }
                 "trip" -> { print("usage: trip reset"); return }
                 "dash" -> { host.applyDashboard(); print("dashboard layout"); return }
                 "alias" -> { listAliases(); return }

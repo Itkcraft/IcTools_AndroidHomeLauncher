@@ -7,7 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +27,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -47,6 +51,7 @@ import com.ictools.ichomelauncher.data.LauncherSettings
 import com.ictools.ichomelauncher.data.MediaSettings
 import com.ictools.ichomelauncher.data.PanelShapeType
 import com.ictools.ichomelauncher.data.PermissionState
+import com.ictools.ichomelauncher.data.PhoneMount
 import com.ictools.ichomelauncher.data.VisualizerMode
 import com.ictools.ichomelauncher.ui.common.WireButton
 import com.ictools.ichomelauncher.gesture.GestureAction
@@ -89,10 +94,15 @@ class SettingsActions(
     val setSounds: (UiSoundSettings) -> Unit,
     val pickSound: (UiSoundEvent, Uri) -> Unit,
     val resetSound: (UiSoundEvent) -> Unit,
-    val previewSound: (UiSoundEvent) -> Unit
+    val previewSound: (UiSoundEvent) -> Unit,
+    // v0.14.0〜
+    val setBorderSweep: (Boolean) -> Unit,
+    val setMusicPulse: (Boolean) -> Unit,
+    val setPadTrail: (Boolean) -> Unit,
+    val setPhoneMount: (PhoneMount) -> Unit
 )
 
-/** 設定パネルの中身：背景／ジェスチャー／パネル／情報 */
+/** 設定パネルの中身：表示／操作／音／パネル／情報 のタブ（v0.14.0〜） */
 @Composable
 fun SettingsPanel(
     settings: LauncherSettings,
@@ -101,204 +111,338 @@ fun SettingsPanel(
     rates: DisplayRates,
     actions: SettingsActions
 ) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 10.dp, top = 8.dp, end = 10.dp, bottom = 24.dp)
-    ) {
-        // ---- 背景 ----
-        SectionHeader("背景")
-        val bg = settings.background
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("ぼかし", Modifier.weight(1f))
-            ToggleButton(bg.blurEnabled) { actions.setBlurEnabled(it) }
+    // 項目が増えたので、5 つのタブに分ける（v0.14.0〜）
+    var tab by rememberSaveable { mutableStateOf(SettingsTab.DISPLAY) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 6.dp, top = 6.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SettingsTab.entries.forEach { t ->
+                val selected = t == tab
+                Text(
+                    if (selected) "[${t.label}]" else " ${t.label} ",
+                    color = if (selected) IhlColors.Accent else IhlColors.TextDim,
+                    modifier = Modifier.clickable { tab = t }.padding(horizontal = 4.dp, vertical = 4.dp)
+                )
+            }
         }
-        if (!blurAvailable) {
-            Text("この端末／状態ではぼかしが無効です", color = IhlColors.TextDim, fontSize = 11.sp)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(IhlColors.Line))
+        // タブごとにスクロール位置を分ける
+        key(tab) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 10.dp, top = 4.dp, end = 10.dp, bottom = 24.dp)
+            ) {
+                when (tab) {
+                    SettingsTab.DISPLAY -> DisplayTab(settings, blurAvailable, permissions, rates, actions)
+                    SettingsTab.CONTROL -> ControlTab(settings, blurAvailable, permissions, rates, actions)
+                    SettingsTab.SOUND -> SoundTab(settings, blurAvailable, permissions, rates, actions)
+                    SettingsTab.PANELS -> PanelsTab(settings, blurAvailable, permissions, rates, actions)
+                    SettingsTab.INFO -> InfoTab(settings, blurAvailable, permissions, rates, actions)
+                }
+            }
         }
-        LabeledSlider(
-            label = "ぼかし半径",
-            value = bg.blurRadiusDp,
-            range = 0f..100f,
-            valueText = "${bg.blurRadiusDp.roundToInt()}",
-            enabled = bg.blurEnabled && blurAvailable,
-            onChange = actions.setBlurRadius
-        )
-        LabeledSlider(
-            label = "スモーク（暗さ）",
-            value = bg.smokePercent,
-            range = 0f..90f,
-            valueText = "${bg.smokePercent.roundToInt()}%",
-            enabled = true,
-            onChange = actions.setSmoke
-        )
-
-        // ---- 見た目 ----
-        SectionHeader("見た目")
-        AppearanceSection(settings.appearance, actions.setAppearance)
-
-        // ---- 画面・演出（v0.13.0〜） ----
-        SectionHeader("画面・演出")
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("高リフレッシュレート", Modifier.weight(1f))
-            ToggleButton(settings.highRefreshRate) { actions.setHighRefreshRate(it) }
-        }
-        val rateText = if (rates.max > 0f) "今 %.0fHz ／ この端末の最大 %.0fHz".format(rates.current, rates.max) else "リフレッシュレートを取得できません"
-        Text(rateText, color = IhlColors.TextDim, fontSize = 11.sp)
-        Text(
-            "ON：IHL を表示している間、画面を最大のリフレッシュレートで動かすよう OS に頼みます（電池の減りが早くなります）。実際に切り替わるかは端末の設定しだいです",
-            color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("アニメーション", Modifier.weight(1f))
-            ToggleButton(settings.animations) { actions.setAnimations(it) }
-        }
-        Text("パネルの開閉・フォーカスの枠などの動き", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
-
-        // ---- 操作音（v0.13.0〜） ----
-        SectionHeader("操作音")
-        SoundSection(settings.sounds, actions)
-
-        // ---- メディア ----
-        SectionHeader("メディア")
-        val media = settings.media
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("キュー表示", Modifier.weight(1f))
-            ToggleButton(media.showQueue) { actions.setMediaSettings(media.copy(showQueue = it)) }
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("音楽波形", Modifier.weight(1f))
-            ToggleButton(media.visualizerEnabled) { actions.setMediaSettings(media.copy(visualizerEnabled = it)) }
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("波形の種類", Modifier.weight(1f))
-            OptionDropdown(
-                current = media.visualizerMode.label,
-                options = VisualizerMode.entries.map { it.label to it },
-                onSelect = { actions.setMediaSettings(media.copy(visualizerMode = it)) }
-            )
-        }
-
-        // ---- ジェスチャー ----
-        SectionHeader("ジェスチャー")
-        Text("背景（ピンチは画面全体）", color = IhlColors.TextDim, fontSize = 11.sp)
-        GestureType.entries.filter { it.onBackground }.forEach { type ->
-            GestureRow(type, settings.gestures[type] ?: GestureAction.NONE) { actions.setGestureAction(type, it) }
-        }
-        Spacer(Modifier.height(6.dp))
-        WireButton("初期値に戻す", onClick = actions.resetGestures)
-
-        Spacer(Modifier.height(8.dp))
-        Text("アシスタントの起動方法（assist）")
-        OptionDropdown(
-            current = settings.assistMethod.id,
-            options = AssistMethod.entries.map { "${it.id}  ${it.label}" to it },
-            onSelect = actions.setAssistMethod
-        )
-        Text(
-            "Gemini のアシスタント表示を直接呼ぶ公開 API は無いため、端末で効く方法を選んでください（ターミナルの assist <方法> で試せます）",
-            color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
-        )
-
-        // ---- タッチパッド ----
-        SectionHeader("タッチパッド")
-        Text("Pad パネル内での操作（ターミナルの pad で開く）", color = IhlColors.TextDim, fontSize = 11.sp)
-        GestureType.entries.filter { it.onPad }.forEach { type ->
-            GestureRow(type, settings.padGestures[type] ?: GestureAction.NONE) { actions.setPadGestureAction(type, it) }
-        }
-        Spacer(Modifier.height(6.dp))
-        WireButton("初期値に戻す", onClick = actions.resetPadGestures)
-
-        // ---- パネル ----
-        SectionHeader("パネル")
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("グリッド（スナップ）", Modifier.weight(1f))
-            ToggleButton(settings.snapEnabled) { actions.setSnap(it) }
-        }
-        Text("移動・リサイズでパネルの位置と端がグリッドに吸着します（ドラッグ中はグリッド線を表示）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("グリッドの間隔", Modifier.weight(1f))
-            OptionDropdown(
-                current = "${settings.gridSizeDp}dp",
-                options = LauncherSettings.GRID_SIZE_OPTIONS.map { "${it}dp" to it },
-                onSelect = actions.setGridSize
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        WireButton("今のパネルをグリッドに揃える", onClick = actions.alignAllToGrid)
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("画面の回転（横画面）", Modifier.weight(1f))
-            ToggleButton(settings.rotationEnabled) { actions.setRotationEnabled(it) }
-        }
-        Text("ON：端末の自動回転に従う（縦と横で配置は別々に保存。初めての向きはもう一方の配置を引き継ぐ）／OFF：縦画面に固定", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
-        Spacer(Modifier.height(10.dp))
-        WireButton("パネル配置をリセット（今の向き）", onClick = actions.resetLayout)
-        Spacer(Modifier.height(6.dp))
-        WireButton("ダッシュボード配置にする（今の向き）", onClick = actions.applyDashboard)
-        Text("ターミナル・速度メーター・コンパス・時計を画面いっぱいに並べます（横画面は 3 列）。ほかのパネルは閉じます（固定中のパネルはそのまま）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("お気に入りの種類タブ", Modifier.weight(1f))
-            ToggleButton(settings.favoritesCategoryTabs) { actions.setFavoritesCategoryTabs(it) }
-        }
-        Text("アプリの種類は Apps パネルでアプリを長押し →「種類を変更」で変えられます", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("スケジュールの表示日数", Modifier.weight(1f))
-            OptionDropdown(
-                current = "${settings.scheduleDays}d",
-                options = LauncherSettings.SCHEDULE_DAY_OPTIONS.map { "${it}d" to it },
-                onSelect = actions.setScheduleDays
-            )
-        }
-
-        // ---- 権限 ----
-        SectionHeader("権限")
-        PermissionRow("通知へのアクセス", permissions.notificationAccess, actions.requestNotificationAccess)
-        Text("メディア・通知履歴で使用", color = IhlColors.TextDim, fontSize = 11.sp)
-        Spacer(Modifier.height(6.dp))
-        PermissionRow("カレンダー", permissions.calendar, actions.openAppInfo)
-        Text("スケジュール・カレンダーで使用（パネルからも許可できます）", color = IhlColors.TextDim, fontSize = 11.sp)
-        Spacer(Modifier.height(6.dp))
-        PermissionRow("マイク", permissions.recordAudio, actions.openAppInfo)
-        Text("音楽波形で使用（音の出力を解析するだけで録音はしません）", color = IhlColors.TextDim, fontSize = 11.sp)
-        Spacer(Modifier.height(6.dp))
-        PermissionRow("すべてのファイル", permissions.allFiles, actions.requestAllFiles)
-        Text("ターミナルのファイル操作で使用", color = IhlColors.TextDim, fontSize = 11.sp)
-        Spacer(Modifier.height(6.dp))
-        PermissionRow("使用状況へのアクセス", permissions.usageStats, actions.requestUsageAccess)
-        Text("稼働状況の「最近使ったアプリ」で使用", color = IhlColors.TextDim, fontSize = 11.sp)
-        Spacer(Modifier.height(6.dp))
-        PermissionRow("位置情報", permissions.fineLocation, actions.openAppInfo)
-        Text("通信パネルの SSID 表示で使用（位置情報サービスの ON も必要）", color = IhlColors.TextDim, fontSize = 11.sp)
-        Spacer(Modifier.height(6.dp))
-        PermissionRow("電話", permissions.phoneState, actions.openAppInfo)
-        Text("通信パネルの回線種別（5G/LTE）表示で使用", color = IhlColors.TextDim, fontSize = 11.sp)
-        Spacer(Modifier.height(6.dp))
-        PermissionRow("システム設定の変更", permissions.writeSettings, actions.requestWriteSettings)
-        Text("画面の明るさの変更（Sound パネル・bright コマンド）で使用", color = IhlColors.TextDim, fontSize = 11.sp)
-
-        // ---- 情報 ----
-        SectionHeader("情報")
-        Text("IcHomeLauncher v${BuildConfig.VERSION_NAME}")
-        Text("by IcTools", color = IhlColors.TextDim)
-        Spacer(Modifier.height(8.dp))
-        WireButton("デフォルトのホームアプリを変更", onClick = actions.openHomeSettings)
-        Spacer(Modifier.height(10.dp))
-        Text("使用ライブラリ", fontWeight = FontWeight.Bold)
-        USED_LIBRARIES.forEach { lib ->
-            Text("・${lib.name}")
-            Text("    ${lib.license}", color = IhlColors.TextDim)
-        }
-        Spacer(Modifier.height(8.dp))
-        LicenseViewer()
     }
+}
+
+/** 設定のタブ（v0.14.0〜） */
+private enum class SettingsTab(val label: String) {
+    DISPLAY("表示"),
+    CONTROL("操作"),
+    SOUND("音"),
+    PANELS("パネル"),
+    INFO("情報")
+}
+
+/** 表示：背景・見た目・画面と演出 */
+@Suppress("UNUSED_PARAMETER")
+@Composable
+private fun ColumnScope.DisplayTab(
+    settings: LauncherSettings,
+    blurAvailable: Boolean,
+    permissions: PermissionState,
+    rates: DisplayRates,
+    actions: SettingsActions
+) {
+    // ---- 背景 ----
+    SectionHeader("背景")
+    val bg = settings.background
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("ぼかし", Modifier.weight(1f))
+        ToggleButton(bg.blurEnabled) { actions.setBlurEnabled(it) }
+    }
+    if (!blurAvailable) {
+        Text("この端末／状態ではぼかしが無効です", color = IhlColors.TextDim, fontSize = 11.sp)
+    }
+    LabeledSlider(
+        label = "ぼかし半径",
+        value = bg.blurRadiusDp,
+        range = 0f..100f,
+        valueText = "${bg.blurRadiusDp.roundToInt()}",
+        enabled = bg.blurEnabled && blurAvailable,
+        onChange = actions.setBlurRadius
+    )
+    LabeledSlider(
+        label = "スモーク（暗さ）",
+        value = bg.smokePercent,
+        range = 0f..90f,
+        valueText = "${bg.smokePercent.roundToInt()}%",
+        enabled = true,
+        onChange = actions.setSmoke
+    )
+
+    // ---- 見た目 ----
+    SectionHeader("見た目")
+    AppearanceSection(settings.appearance, actions.setAppearance)
+
+    // ---- 画面・演出（v0.13.0〜） ----
+    SectionHeader("画面・演出")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("高リフレッシュレート", Modifier.weight(1f))
+        ToggleButton(settings.highRefreshRate) { actions.setHighRefreshRate(it) }
+    }
+    val rateText = if (rates.max > 0f) "今 %.0fHz ／ この端末の最大 %.0fHz".format(rates.current, rates.max) else "リフレッシュレートを取得できません"
+    Text(rateText, color = IhlColors.TextDim, fontSize = 11.sp)
+    Text(
+        "ON：IHL を表示している間、画面を最大のリフレッシュレートで動かすよう OS に頼みます（電池の減りが早くなります）。実際に切り替わるかは端末の設定しだいです",
+        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+    )
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("アニメーション", Modifier.weight(1f))
+        ToggleButton(settings.animations) { actions.setAnimations(it) }
+    }
+    Text("パネルの開閉・フォーカスの枠などの動き", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("枠を光が走る", Modifier.weight(1f))
+        ToggleButton(settings.borderSweep) { actions.setBorderSweep(it) }
+    }
+    Text("ときどきパネルの枠を短い光が一周します（アニメーションが ON のときだけ）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("音楽に合わせて枠が光る", Modifier.weight(1f))
+        ToggleButton(settings.musicPulse) { actions.setMusicPulse(it) }
+    }
+    Text(
+        if (permissions.recordAudio) "再生中、フォーカスしているパネルの枠が音の強さで光ります"
+        else "再生中、フォーカスしているパネルの枠が音の強さで光ります。「マイク」権限が必要です（情報タブの権限から許可。録音はしません）",
+        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+    )
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Pad のタッチトレイル", Modifier.weight(1f))
+        ToggleButton(settings.padTrail) { actions.setPadTrail(it) }
+    }
+    Text("Pad パネルで指でなぞった跡を光の線で残します", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+}
+
+/** 操作：ジェスチャー・アシスタント・タッチパッド */
+@Suppress("UNUSED_PARAMETER")
+@Composable
+private fun ColumnScope.ControlTab(
+    settings: LauncherSettings,
+    blurAvailable: Boolean,
+    permissions: PermissionState,
+    rates: DisplayRates,
+    actions: SettingsActions
+) {
+    // ---- ジェスチャー ----
+    SectionHeader("ジェスチャー")
+    Text("背景（ピンチは画面全体）", color = IhlColors.TextDim, fontSize = 11.sp)
+    GestureType.entries.filter { it.onBackground }.forEach { type ->
+        GestureRow(type, settings.gestures[type] ?: GestureAction.NONE) { actions.setGestureAction(type, it) }
+    }
+    Spacer(Modifier.height(6.dp))
+    WireButton("初期値に戻す", onClick = actions.resetGestures)
+
+    Spacer(Modifier.height(8.dp))
+    Text("アシスタントの起動方法（assist）")
+    OptionDropdown(
+        current = settings.assistMethod.id,
+        options = AssistMethod.entries.map { "${it.id}  ${it.label}" to it },
+        onSelect = actions.setAssistMethod
+    )
+    Text(
+        "Gemini のアシスタント表示を直接呼ぶ公開 API は無いため、端末で効く方法を選んでください（ターミナルの assist <方法> で試せます）",
+        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+    )
+
+    // ---- タッチパッド ----
+    SectionHeader("タッチパッド")
+    Text("Pad パネル内での操作（ターミナルの pad で開く）", color = IhlColors.TextDim, fontSize = 11.sp)
+    GestureType.entries.filter { it.onPad }.forEach { type ->
+        GestureRow(type, settings.padGestures[type] ?: GestureAction.NONE) { actions.setPadGestureAction(type, it) }
+    }
+    Spacer(Modifier.height(6.dp))
+    WireButton("初期値に戻す", onClick = actions.resetPadGestures)
+}
+
+/** 音：操作音・メディア */
+@Suppress("UNUSED_PARAMETER")
+@Composable
+private fun ColumnScope.SoundTab(
+    settings: LauncherSettings,
+    blurAvailable: Boolean,
+    permissions: PermissionState,
+    rates: DisplayRates,
+    actions: SettingsActions
+) {
+    // ---- 操作音（v0.13.0〜） ----
+    SectionHeader("操作音")
+    SoundSection(settings.sounds, actions)
+
+    // ---- メディア ----
+    SectionHeader("メディア")
+    val media = settings.media
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("キュー表示", Modifier.weight(1f))
+        ToggleButton(media.showQueue) { actions.setMediaSettings(media.copy(showQueue = it)) }
+    }
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("音楽波形", Modifier.weight(1f))
+        ToggleButton(media.visualizerEnabled) { actions.setMediaSettings(media.copy(visualizerEnabled = it)) }
+    }
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("波形の種類", Modifier.weight(1f))
+        OptionDropdown(
+            current = media.visualizerMode.label,
+            options = VisualizerMode.entries.map { it.label to it },
+            onSelect = { actions.setMediaSettings(media.copy(visualizerMode = it)) }
+        )
+    }
+}
+
+/** パネル：配置・グリッド・お気に入り・スケジュール・コンパス */
+@Suppress("UNUSED_PARAMETER")
+@Composable
+private fun ColumnScope.PanelsTab(
+    settings: LauncherSettings,
+    blurAvailable: Boolean,
+    permissions: PermissionState,
+    rates: DisplayRates,
+    actions: SettingsActions
+) {
+    // ---- パネル ----
+    SectionHeader("パネル")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("グリッド（スナップ）", Modifier.weight(1f))
+        ToggleButton(settings.snapEnabled) { actions.setSnap(it) }
+    }
+    Text("移動・リサイズでパネルの位置と端がグリッドに吸着します（ドラッグ中はグリッド線を表示）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("グリッドの間隔", Modifier.weight(1f))
+        OptionDropdown(
+            current = "${settings.gridSizeDp}dp",
+            options = LauncherSettings.GRID_SIZE_OPTIONS.map { "${it}dp" to it },
+            onSelect = actions.setGridSize
+        )
+    }
+    Spacer(Modifier.height(4.dp))
+    WireButton("今のパネルをグリッドに揃える", onClick = actions.alignAllToGrid)
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("画面の回転（横画面）", Modifier.weight(1f))
+        ToggleButton(settings.rotationEnabled) { actions.setRotationEnabled(it) }
+    }
+    Text("ON：端末の自動回転に従う（縦と横で配置は別々に保存。初めての向きはもう一方の配置を引き継ぐ）／OFF：縦画面に固定", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+    Spacer(Modifier.height(10.dp))
+    WireButton("パネル配置をリセット（今の向き）", onClick = actions.resetLayout)
+    Spacer(Modifier.height(6.dp))
+    WireButton("ダッシュボード配置にする（今の向き）", onClick = actions.applyDashboard)
+    Text("ターミナル・速度メーター・コンパス・時計を画面いっぱいに並べます（横画面は 3 列）。ほかのパネルは閉じます（固定中のパネルはそのまま）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("お気に入りのタブ", Modifier.weight(1f))
+        ToggleButton(settings.favoritesCategoryTabs) { actions.setFavoritesCategoryTabs(it) }
+    }
+    Text("お気に入りでアプリを長押し →「グループに入れる」で専用のグループを作れます。グループが 1 つもないときはアプリの種類で分けます（種類は Apps パネルで長押し →「種類を変更」）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("スケジュールの表示日数", Modifier.weight(1f))
+        OptionDropdown(
+            current = "${settings.scheduleDays}d",
+            options = LauncherSettings.SCHEDULE_DAY_OPTIONS.map { "${it}d" to it },
+            onSelect = actions.setScheduleDays
+        )
+    }
+
+    // ---- コンパス（v0.14.0〜） ----
+    SectionHeader("コンパス")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("スマホの置き方", Modifier.weight(1f))
+        OptionDropdown(
+            current = settings.phoneMount.label,
+            options = PhoneMount.entries.map { it.label to it },
+            onSelect = actions.setPhoneMount
+        )
+    }
+    Text(
+        "止まっているときのコンパスの基準です。立てて置く：スマホの背面（カメラ側）が向いている方角。縦でも横でも同じです。寝かせて置く：画面の上が向いている方角。自動：傾きから判断します。走っているときは GPS の進行方向を使います",
+        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+    )
+}
+
+/** 情報：権限・バージョン・ライブラリ・データの出典 */
+@Suppress("UNUSED_PARAMETER")
+@Composable
+private fun ColumnScope.InfoTab(
+    settings: LauncherSettings,
+    blurAvailable: Boolean,
+    permissions: PermissionState,
+    rates: DisplayRates,
+    actions: SettingsActions
+) {
+    // ---- 権限 ----
+    SectionHeader("権限")
+    PermissionRow("通知へのアクセス", permissions.notificationAccess, actions.requestNotificationAccess)
+    Text("メディア・通知履歴で使用", color = IhlColors.TextDim, fontSize = 11.sp)
+    Spacer(Modifier.height(6.dp))
+    PermissionRow("カレンダー", permissions.calendar, actions.openAppInfo)
+    Text("スケジュール・カレンダーで使用（パネルからも許可できます）", color = IhlColors.TextDim, fontSize = 11.sp)
+    Spacer(Modifier.height(6.dp))
+    PermissionRow("マイク", permissions.recordAudio, actions.openAppInfo)
+    Text("音楽波形で使用（音の出力を解析するだけで録音はしません）", color = IhlColors.TextDim, fontSize = 11.sp)
+    Spacer(Modifier.height(6.dp))
+    PermissionRow("すべてのファイル", permissions.allFiles, actions.requestAllFiles)
+    Text("ターミナルのファイル操作で使用", color = IhlColors.TextDim, fontSize = 11.sp)
+    Spacer(Modifier.height(6.dp))
+    PermissionRow("使用状況へのアクセス", permissions.usageStats, actions.requestUsageAccess)
+    Text("稼働状況の「最近使ったアプリ」で使用", color = IhlColors.TextDim, fontSize = 11.sp)
+    Spacer(Modifier.height(6.dp))
+    PermissionRow("位置情報", permissions.fineLocation, actions.openAppInfo)
+    Text("通信パネルの SSID 表示で使用（位置情報サービスの ON も必要）", color = IhlColors.TextDim, fontSize = 11.sp)
+    Spacer(Modifier.height(6.dp))
+    PermissionRow("電話", permissions.phoneState, actions.openAppInfo)
+    Text("通信パネルの回線種別（5G/LTE）表示で使用", color = IhlColors.TextDim, fontSize = 11.sp)
+    Spacer(Modifier.height(6.dp))
+    PermissionRow("システム設定の変更", permissions.writeSettings, actions.requestWriteSettings)
+    Text("画面の明るさの変更（Sound パネル・bright コマンド）で使用", color = IhlColors.TextDim, fontSize = 11.sp)
+
+    // ---- 情報 ----
+    SectionHeader("情報")
+    Text("IcHomeLauncher v${BuildConfig.VERSION_NAME}")
+    Text("by IcTools", color = IhlColors.TextDim)
+    Spacer(Modifier.height(8.dp))
+    WireButton("デフォルトのホームアプリを変更", onClick = actions.openHomeSettings)
+    Spacer(Modifier.height(10.dp))
+    Text("使用ライブラリ", fontWeight = FontWeight.Bold)
+    USED_LIBRARIES.forEach { lib ->
+        Text("・${lib.name}")
+        Text("    ${lib.license}", color = IhlColors.TextDim)
+    }
+    Spacer(Modifier.height(8.dp))
+    LicenseViewer()
+    Spacer(Modifier.height(10.dp))
+    Text("データの出典", fontWeight = FontWeight.Bold)
+    Text("・天気：Open-Meteo.com（CC BY 4.0）")
 }
 
 /** 操作音：ON/OFF・音量・場面ごとの音（内蔵の電子音か、自分で選んだファイル） */

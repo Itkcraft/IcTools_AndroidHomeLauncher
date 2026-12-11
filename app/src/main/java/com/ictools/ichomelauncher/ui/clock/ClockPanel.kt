@@ -1,19 +1,32 @@
 package com.ictools.ichomelauncher.ui.clock
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,9 +37,12 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.min
 
-/** 時計パネル：時刻・日付・曜日。文字の大きさはパネルの幅に合わせる */
+/**
+ * 時計パネル：時刻・日付・曜日。文字の大きさはパネルの幅に合わせる。
+ * [animate] が true のときは、変わった数字だけ下から上へ切り替わる（v0.14.0〜）。
+ */
 @Composable
-fun ClockPanel() {
+fun ClockPanel(animate: Boolean = true) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // 秒の切り替わりに合わせて更新
     LaunchedEffect(Unit) {
@@ -49,12 +65,41 @@ fun ClockPanel() {
         val byHeight = maxHeight.value / 1.95f / fontScale
         val timeSize = min(byWidth, byHeight).coerceIn(14f, 96f)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text(time, color = IhlColors.Accent, fontSize = timeSize.sp, lineHeight = (timeSize * 1.1f).sp)
+            RollingText(time, timeSize, animate)
             // 行の高さも文字サイズに合わせる（既定の行の高さだと、小さい文字でも行が高くなり下が切れる）
             val dateSize = (timeSize * 0.32f).coerceAtLeast(11f)
             val daySize = (timeSize * 0.26f).coerceAtLeast(10f)
             Text(date, fontSize = dateSize.sp, lineHeight = (dateSize * 1.3f).sp)
             Text(day, color = IhlColors.TextDim, fontSize = daySize.sp, lineHeight = (daySize * 1.3f).sp)
+        }
+    }
+}
+
+/** 1 文字ずつ切り替える時刻表示。変わった文字だけ、新しい数字が下から入り、古い数字が上へ抜ける */
+@Composable
+private fun RollingText(text: String, size: Float, animate: Boolean) {
+    // テーマの文字（等幅）を引き継ぐ
+    val style = LocalTextStyle.current.merge(TextStyle(color = IhlColors.Accent, fontSize = size.sp, lineHeight = (size * 1.1f).sp))
+    if (!animate) {
+        Text(text, style = style, maxLines = 1, softWrap = false)
+        return
+    }
+    Row {
+        text.forEachIndexed { i, ch ->
+            key(i) {
+                AnimatedContent(
+                    targetState = ch,
+                    transitionSpec = {
+                        (slideInVertically(tween(280)) { it } + fadeIn(tween(280))) togetherWith
+                            (slideOutVertically(tween(280)) { -it } + fadeOut(tween(200))) using
+                            SizeTransform(clip = true)
+                    },
+                    modifier = Modifier.clipToBounds(),
+                    label = "clock-digit"
+                ) { c ->
+                    Text(c.toString(), style = style, maxLines = 1, softWrap = false)
+                }
+            }
         }
     }
 }

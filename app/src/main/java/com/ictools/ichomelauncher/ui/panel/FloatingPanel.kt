@@ -32,6 +32,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,6 +49,8 @@ import androidx.compose.ui.unit.sp
 import com.ictools.ichomelauncher.PanelMetrics
 import com.ictools.ichomelauncher.ui.theme.IhlColors
 import com.ictools.ichomelauncher.ui.theme.PanelShape
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * フローティングパネルの共通部品。
@@ -70,6 +77,9 @@ fun FloatingPanel(
     modifier: Modifier = Modifier,
     appear: () -> Float = { 1f },   // 開閉のアニメーションの進み具合（0：閉じている〜1：開いている）
     animations: Boolean = true,     // フォーカスの枠の色などをなめらかに変える
+    sweep: () -> Float = { -1f },   // 枠を走る光の進み具合（0〜1。負なら走っていない。v0.14.0〜）
+    sweepPhase: Float = 0f,         // 光が走り出す位置（枠の周の割合 0〜1。パネルごとにずらす）
+    pulse: () -> Float = { 0f },    // 音楽に合わせた枠の光の強さ（0〜1。v0.14.0〜）
     content: @Composable () -> Unit
 ) {
     // フォーカスが移ったら枠とタイトルの色をなめらかに変え、フォーカスした瞬間は枠を少し太くする（v0.13.0〜）
@@ -115,6 +125,37 @@ fun FloatingPanel(
             .clip(PanelShape)
             .background(IhlColors.PanelBackground)
             .border(borderWidth.value.dp, borderColor, PanelShape)
+            // 枠の光（音楽の強さ・ときどき走る光）。値は描くときだけ読むので、毎フレームの再構成は起きない
+            .drawWithCache {
+                val outline = PanelShape.createOutline(size, layoutDirection, this)
+                val path = Path().apply { addOutline(outline) }
+                val measure = PathMeasure().apply { setPath(path, true) }
+                val length = measure.length
+                val segment = Path()
+                val glowColor = IhlColors.BorderFocused
+                onDrawWithContent {
+                    drawContent()
+                    // 音楽の強さに合わせて枠を光らせる
+                    val p = pulse().coerceIn(0f, 1f)
+                    if (p > 0.02f) {
+                        drawPath(path, glowColor.copy(alpha = 0.18f * p), style = Stroke((2f + 6f * p).dp.toPx()))
+                        drawPath(path, glowColor.copy(alpha = 0.35f + 0.6f * p), style = Stroke((1f + 1.5f * p).dp.toPx()))
+                    }
+                    // 枠を一周する短い光（始まりと終わりはふわっと）
+                    val t = sweep()
+                    if (t in 0f..1f && length > 0f) {
+                        val segLen = length * 0.15f
+                        val start = ((sweepPhase + t) % 1f) * length
+                        val end = start + segLen
+                        segment.reset()
+                        measure.getSegment(start, minOf(end, length), segment, true)
+                        if (end > length) measure.getSegment(0f, end - length, segment, true)
+                        val a = sin(t * PI).toFloat()
+                        drawPath(segment, glowColor.copy(alpha = 0.22f * a), style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
+                        drawPath(segment, glowColor.copy(alpha = 0.9f * a), style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round))
+                    }
+                }
+            }
     ) {
         // ---- タイトルバー（ドラッグで移動。位置固定中は動かない） ----
         Row(

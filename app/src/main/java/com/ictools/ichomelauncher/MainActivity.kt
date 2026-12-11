@@ -134,6 +134,13 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // 設定画面で権限を変えて戻ってきた場合に反映する
         viewModel.refreshPermissions()
+        // 前面にいる間だけ音の解析を動かす（v0.14.0〜）
+        viewModel.setResumed(true)
+    }
+
+    override fun onPause() {
+        viewModel.setResumed(false)
+        super.onPause()
     }
 
     override fun onAttachedToWindow() {

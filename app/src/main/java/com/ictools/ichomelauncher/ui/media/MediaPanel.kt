@@ -80,10 +80,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ictools.ichomelauncher.data.AudioVisualizer
+import com.ictools.ichomelauncher.data.VisualizerHub
 import com.ictools.ichomelauncher.data.EqState
 import com.ictools.ichomelauncher.data.MediaInfo
 import com.ictools.ichomelauncher.data.MediaSettings
@@ -119,7 +117,8 @@ class MediaPanelState(
     val hasNotificationAccess: Boolean,
     val hasRecordAudio: Boolean,
     val settings: MediaSettings,
-    val eq: EqState
+    val eq: EqState,
+    val visualizer: VisualizerHub     // 音の解析（共有。v0.14.0〜）
 )
 
 private enum class MediaTab(val label: String) { QUEUE("Queue"), EQ("EQ") }
@@ -128,7 +127,9 @@ private enum class MediaTab(val label: String) { QUEUE("Queue"), EQ("EQ") }
 private enum class MediaLayout {
     COMPACT, // 小さめ：アートは小さく横に、文字を右に（従来の形）
     BIG_ART, // 縦長で背が高い：アートを大きく上に、文字は中央寄せ
-    WIDE     // 横長：アートを左に大きく、文字と操作を右に（横画面向け）
+    WIDE,    // 横長：アートを左に大きく、文字と操作を右に（横画面向け）
+    MINI,    // 低い：アート｜曲名・細い再生バー・小さい操作ボタン（波形は背景に薄く。v0.14.0〜）
+    STRIP    // とても低い：1 行に曲名と操作ボタン、下端に再生位置の線（v0.14.0〜）
 }
 
 /**
@@ -157,8 +158,12 @@ fun MediaPanel(state: MediaPanelState, actions: MediaActions) {
             state.hasRecordAudio -> 46.dp
             else -> 126.dp
         }
+        // 従来の形（COMPACT）が切れずに入る高さ。これより低いときは小さい形にする
+        val compactNeed = (if (state.settings.visualizerEnabled && state.hasRecordAudio) 212.dp else 166.dp)
         val layout = when {
+            h < 96.dp -> MediaLayout.STRIP
             w > h * 1.25f && w >= 340.dp && h >= 150.dp -> MediaLayout.WIDE
+            h < compactNeed && !(w > h * 1.25f && w >= 340.dp && h >= 150.dp) -> MediaLayout.MINI
             h >= 460.dp && w >= 220.dp -> MediaLayout.BIG_ART
             else -> MediaLayout.COMPACT
         }
@@ -199,6 +204,8 @@ fun MediaPanel(state: MediaPanelState, actions: MediaActions) {
                     NowPlaying(state, media, actions, tint, centered = true, showTabs = showTabs, compactHint = !showTabs)
                 }
             }
+            MediaLayout.MINI -> MiniPlayer(state, media, actions, tint, w, h)
+            MediaLayout.STRIP -> StripPlayer(state, media, actions, tint, w, h)
             MediaLayout.COMPACT -> {
                 // パネルが低いときは Queue / EQ を出さない（はみ出して途中で切れるため）
                 val showTabs = h >= TABS_MIN_PANEL_HEIGHT + visualizerHeight
@@ -239,8 +246,8 @@ private fun ColumnScope.NowPlaying(
     if (state.settings.visualizerEnabled) {
         Spacer(Modifier.height(6.dp))
         VisualizerView(
+            hub = state.visualizer,
             mode = state.settings.visualizerMode,
-            playing = media?.isPlaying == true,
             hasPermission = state.hasRecordAudio,
             color = tint,
             onPermissionResult = actions.onPermissionResult,
@@ -377,9 +384,108 @@ private fun TrackText(media: MediaInfo?, onOpen: () -> Unit, centered: Boolean) 
     }
 }
 
+/**
+ * 小さいパネル用（v0.14.0〜）：アート｜曲名・アーティスト・細い再生バー・小さい操作ボタン。
+ * 波形は背景に薄く描く（場所を取らないように）。幅が狭いときはアートを省く。
+ */
+@Composable
+private fun MiniPlayer(state: MediaPanelState, media: MediaInfo?, actions: MediaActions, tint: Color, w: Dp, h: Dp) {
+    Box(Modifier.fillMaxSize()) {
+        if (state.settings.visualizerEnabled && state.hasRecordAudio) {
+            VisualizerCanvas(
+                state.visualizer, state.settings.visualizerMode, tint.copy(alpha = 0.28f),
+                Modifier.fillMaxWidth().fillMaxHeight(0.6f).align(Alignment.Center), strokeDp = 1.5f, showStatus = false
+            )
+        }
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (w >= 200.dp) {
+                AlbumArt(media, minOf(h - 16.dp, 84.dp, w * 0.3f), tint, actions.openPlayer)
+                Spacer(Modifier.width(10.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                MiniTrackText(media, actions.openPlayer)
+                if (media != null) ProgressBar(media, tint, actions.seek, barHeight = 14.dp, showTimes = false, thin = true)
+                MiniControls(media, tint, actions, if (h >= 120.dp) 42.dp else 36.dp)
+            }
+        }
+    }
+}
+
+/** とても低いパネル用（v0.14.0〜）：1 行に曲名と操作ボタン、下端に再生位置の線 */
+@Composable
+private fun StripPlayer(state: MediaPanelState, media: MediaInfo?, actions: MediaActions, tint: Color, w: Dp, h: Dp) {
+    Box(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxSize().padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (w >= 200.dp && h >= 44.dp) {
+                AlbumArt(media, minOf(h - 18.dp, 56.dp), tint, actions.openPlayer)
+                Spacer(Modifier.width(8.dp))
+            }
+            Column(Modifier.weight(1f)) { MiniTrackText(media, actions.openPlayer) }
+            val size = minOf(h - 18.dp, 40.dp).coerceAtLeast(24.dp)
+            if (w >= 170.dp) ControlButton(ControlIcon.PREVIOUS, size * 0.8f, tint, actions.previous)
+            ControlButton(if (media?.isPlaying == true) ControlIcon.PAUSE else ControlIcon.PLAY, size, tint, actions.playPause, primary = true)
+            ControlButton(ControlIcon.NEXT, size * 0.8f, tint, actions.next)
+        }
+        if (media != null) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp)) {
+                ProgressBar(media, tint, actions.seek, barHeight = 12.dp, showTimes = false, thin = true)
+            }
+        }
+    }
+}
+
+/** 小さい形の曲名（14sp、再生中は流れる）とアーティスト（1 行） */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MiniTrackText(media: MediaInfo?, onOpen: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+        if (media == null) {
+            Text("no media yet", color = IhlColors.TextDim, fontSize = 12.sp, maxLines = 1)
+            return@Column
+        }
+        Text(
+            media.title.ifEmpty { "(unknown)" },
+            color = IhlColors.Accent,
+            fontSize = 14.sp,
+            maxLines = 1,
+            modifier = if (media.isPlaying) Modifier.basicMarquee(initialDelayMillis = 1500) else Modifier,
+            overflow = if (media.isPlaying) TextOverflow.Clip else TextOverflow.Ellipsis
+        )
+        val sub = listOf(media.artist, media.appLabel).filter { it.isNotEmpty() }.joinToString(" · ")
+        Text(sub, color = IhlColors.TextDim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** 小さい形の操作ボタン（前の曲・再生／一時停止・次の曲） */
+@Composable
+private fun MiniControls(media: MediaInfo?, tint: Color, actions: MediaActions, playSize: Dp) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ControlButton(ControlIcon.PREVIOUS, playSize * 0.8f, tint, actions.previous)
+        ControlButton(if (media?.isPlaying == true) ControlIcon.PAUSE else ControlIcon.PLAY, playSize, tint, actions.playPause, primary = true)
+        ControlButton(ControlIcon.NEXT, playSize * 0.8f, tint, actions.next)
+    }
+}
+
 /** 再生位置バー（長さが分かる場合のみ）。タップ、または左右にドラッグした位置へシーク */
 @Composable
-private fun ProgressBar(media: MediaInfo, tint: Color, onSeek: (Long) -> Unit) {
+private fun ProgressBar(
+    media: MediaInfo,
+    tint: Color,
+    onSeek: (Long) -> Unit,
+    barHeight: Dp = 22.dp,     // 触れる高さ
+    showTimes: Boolean = true, // 下に経過・残り時間を出す
+    thin: Boolean = false      // 線とつまみを細く（小さいパネル用）
+) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     // 再生中は 0.5 秒ごとに表示を更新
     LaunchedEffect(media.isPlaying, media.positionUpdatedAt) {
@@ -392,7 +498,7 @@ private fun ProgressBar(media: MediaInfo, tint: Color, onSeek: (Long) -> Unit) {
     val duration = media.durationMs
     val position = media.currentPosition(now)
     if (duration <= 0) {
-        Text(formatDuration(position), color = IhlColors.TextDim)
+        if (showTimes) Text(formatDuration(position), color = IhlColors.TextDim)
         return
     }
     // ドラッグ中の位置（0〜1）。指を離したらシークして null に戻す
@@ -402,7 +508,7 @@ private fun ProgressBar(media: MediaInfo, tint: Color, onSeek: (Long) -> Unit) {
     Canvas(
         Modifier
             .fillMaxWidth()
-            .height(22.dp)
+            .height(barHeight)
             .pointerInput(duration, media.active) {
                 if (!media.active) return@pointerInput
                 detectTapGestures { offset -> onSeek((offset.x / size.width * duration).toLong().coerceIn(0, duration)) }
@@ -424,12 +530,18 @@ private fun ProgressBar(media: MediaInfo, tint: Color, onSeek: (Long) -> Unit) {
     ) {
         val y = size.height / 2
         val x = size.width * fraction
-        drawLine(line, Offset(0f, y), Offset(size.width, y), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
-        drawLine(tint, Offset(0f, y), Offset(x, y), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+        val stroke = (if (thin) 2 else 3).dp.toPx()
+        drawLine(line, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(0f, y), Offset(x, y), strokeWidth = stroke, cap = StrokeCap.Round)
         // つまみ：ドラッグ中は大きく
-        drawCircle(tint, radius = (if (dragFraction != null) 8 else 5).dp.toPx(), center = Offset(x, y))
+        val knob = if (dragFraction != null) (if (thin) 6 else 8) else (if (thin) 3 else 5)
+        drawCircle(tint, radius = knob.dp.toPx(), center = Offset(x, y))
     }
-    Row(Modifier.fillMaxWidth()) {
+    if (dragFraction != null && !showTimes) {
+        // 時間を出さない形でも、ドラッグ中だけは指の位置の時間を出す
+        Text(formatDuration((dragFraction!! * duration).toLong()), color = IhlColors.Accent, fontSize = 10.sp)
+    }
+    if (showTimes) Row(Modifier.fillMaxWidth()) {
         // ドラッグ中は指の位置の時間を出す
         val shown = dragFraction?.let { (it * duration).toLong() } ?: position
         Text(formatDuration(shown), color = if (dragFraction != null) IhlColors.Accent else IhlColors.TextDim, fontSize = 11.sp, modifier = Modifier.weight(1f))
@@ -721,8 +833,8 @@ private fun formatHz(hz: Int): String = if (hz >= 1000) "%.1fk".format(hz / 1000
  */
 @Composable
 private fun VisualizerView(
+    hub: VisualizerHub,
     mode: VisualizerMode,
-    playing: Boolean,
     hasPermission: Boolean,
     color: Color,                 // 線の色（アートの色。v0.12.0〜）
     onPermissionResult: () -> Unit,
@@ -742,30 +854,34 @@ private fun VisualizerView(
         }
         return
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val active = playing && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-
-    var data by remember { mutableStateOf<FloatArray?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val visualizer = remember { AudioVisualizer() }
-    DisposableEffect(active, mode) {
-        if (active) {
-            error = visualizer.start(mode == VisualizerMode.SPECTRUM) { data = it }
-        } else {
-            data = null
-        }
-        onDispose { visualizer.stop() }
+    Box(Modifier.fillMaxWidth().height(40.dp)) {
+        VisualizerCanvas(hub, mode, color, Modifier.fillMaxSize())
     }
+}
 
+/**
+ * 波形／スペクトラムを描く（v0.14.0〜：解析は [VisualizerHub] で共有。表示中だけ使う）。
+ * 再生中・IHL が前面・マイク権限ありのときだけ動く（それ以外は横線）。
+ */
+@Composable
+private fun VisualizerCanvas(hub: VisualizerHub, mode: VisualizerMode, color: Color, modifier: Modifier, strokeDp: Float = 1f, showStatus: Boolean = true) {
+    DisposableEffect(hub) {
+        hub.acquire()
+        onDispose { hub.release() }
+    }
+    val wave by hub.waveform.collectAsStateWithLifecycle()
+    val spectrum by hub.spectrum.collectAsStateWithLifecycle()
+    val error by hub.error.collectAsStateWithLifecycle()
+    val data = if (mode == VisualizerMode.SPECTRUM) spectrum else wave
     val wire = color
     val line = IhlColors.Line
-    Box(Modifier.fillMaxWidth().height(40.dp)) {
+    Box(modifier) {
         Canvas(Modifier.fillMaxSize()) {
             val values = data
             val midY = size.height / 2
             if (values == null || values.isEmpty()) {
-                drawLine(line, Offset(0f, midY), Offset(size.width, midY), strokeWidth = 1.dp.toPx())
+                // 背景に使うとき（showStatus=false）は止まっている間は何も描かない
+                if (showStatus) drawLine(line, Offset(0f, midY), Offset(size.width, midY), strokeWidth = 1.dp.toPx())
                 return@Canvas
             }
             if (mode == VisualizerMode.WAVEFORM) {
@@ -776,7 +892,7 @@ private fun VisualizerView(
                     val y = size.height * (1f - v)
                     if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
-                drawPath(path, wire, style = Stroke(width = 1.dp.toPx()))
+                drawPath(path, wire, style = Stroke(width = strokeDp.dp.toPx()))
             } else {
                 val barW = size.width / values.size
                 values.forEachIndexed { i, v ->
@@ -786,7 +902,7 @@ private fun VisualizerView(
                 }
             }
         }
-        error?.let {
+        if (showStatus) error?.let {
             Text("波形を取得できません（$it）", color = IhlColors.TextDim, fontSize = 10.sp, modifier = Modifier.align(Alignment.Center))
         }
     }

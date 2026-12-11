@@ -29,6 +29,17 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** 方位をどこから取ったか */
+/** スマホの置き方（磁気センサーで方位を出すときの基準の軸を決める） */
+enum class PhoneMount(val id: String, val label: String) {
+    AUTO("auto", "自動（傾きから判断）"),
+    UPRIGHT("upright", "立てて置く（スタンド・ホルダー）"),
+    FLAT("flat", "寝かせて置く（机・ダッシュボード）");
+
+    companion object {
+        fun fromId(id: String?): PhoneMount = entries.firstOrNull { it.id == id } ?: AUTO
+    }
+}
+
 enum class HeadingSource(val label: String) {
     NONE("--"),
     MAG("MAG"),  // 端末の磁気センサー（止まっていても使える）
@@ -104,6 +115,10 @@ class MotionMonitor(context: Context) {
     private var smoothCos = 0f
     private var hasSmooth = false
     private var declination = 0f
+
+    /** スマホの置き方（設定から渡す） */
+    @Volatile
+    var mount: PhoneMount = PhoneMount.AUTO
 
     // ---- 監視の開始・終了 ----
 
@@ -274,30 +289,42 @@ class MotionMonitor(context: Context) {
     }
 
     /**
-     * 回転行列から「画面の上方向」の方位（磁北基準・度）を求める。
-     * 端末を寝かせているときは画面の上が指す向き、立てているとき（車のホルダー等）は端末の背面が向いている向きを使う。
-     * 画面の回転（縦・横）も考慮する。
+     * 回転行列から「スマホの前（運転なら進行方向）」の方位（磁北基準・度）を求める。
+     * - 寝かせているとき：画面の「上」が指す向き（画面の回転＝縦・横を考慮）
+     * - 立てているとき（車のスタンド等）：端末の背面（カメラ側）が向いている向き。縦でも横でも同じ
+     * 自動のときは傾きに応じて 2 つをなめらかに混ぜる（切り替わりで針が飛ばないように。v0.14.0〜）。
      */
     private fun headingFromMatrix(r: FloatArray): Float? {
-        // 画面の法線（端末の Z 軸）がどれだけ上を向いているか（1 なら真上＝水平に置いている）
-        val flatness = abs(r[8])
-        val (vx, vy, vz) = if (flatness > 0.5f) {
-            // 寝かせている：今の向きで画面の「上」にあたる端末の軸
-            when (displayRotation()) {
-                Surface.ROTATION_90 -> Triple(-1f, 0f, 0f)
-                Surface.ROTATION_180 -> Triple(0f, -1f, 0f)
-                Surface.ROTATION_270 -> Triple(1f, 0f, 0f)
-                else -> Triple(0f, 1f, 0f)
-            }
-        } else {
-            // 立てている：端末の背面方向（カメラの向き）
-            Triple(0f, 0f, -1f)
+        // 画面の法線（端末の Z 軸）の上向き成分（1 なら真上＝水平に置いている、0 なら真っすぐ立てている）
+        val flatness = r[8].coerceIn(-1f, 1f)
+        // 画面の「上」にあたる端末の軸（今の画面の回転で変わる）
+        val (ux, uy) = when (displayRotation()) {
+            Surface.ROTATION_90 -> -1f to 0f
+            Surface.ROTATION_180 -> 0f to -1f
+            Surface.ROTATION_270 -> 1f to 0f
+            else -> 0f to 1f
         }
+        // 「寝かせ」の重み（0＝立てている〜1＝寝かせている）
+        val w = when (mount) {
+            PhoneMount.UPRIGHT -> 0f
+            PhoneMount.FLAT -> 1f
+            // 画面が上を向く度合いが 0.35〜0.75 の間でなめらかに切り替える
+            PhoneMount.AUTO -> smoothstep(0.35f, 0.75f, abs(flatness))
+        }
+        // 背面（-Z）は立てたスタンドが少し前に傾いていても前を向くので、符号は固定
+        val vx = ux * w
+        val vy = uy * w
+        val vz = -(1f - w)
         // 端末の座標 → 世界の座標（東・北）
         val east = r[0] * vx + r[1] * vy + r[2] * vz
         val north = r[3] * vx + r[4] * vy + r[5] * vz
         if (sqrt(east * east + north * north) < 0.1f) return null
         return norm360(Math.toDegrees(atan2(east.toDouble(), north.toDouble())).toFloat())
+    }
+
+    private fun smoothstep(a: Float, b: Float, x: Float): Float {
+        val t = ((x - a) / (b - a)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 
     private fun displayRotation(): Int =

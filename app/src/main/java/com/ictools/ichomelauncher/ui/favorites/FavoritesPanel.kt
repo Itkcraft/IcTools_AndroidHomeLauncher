@@ -77,8 +77,15 @@ class FavoriteActions(
     val loadShortcuts: suspend (AppEntry) -> List<AppShortcut>, // アプリのショートカット
     val openShortcut: (AppShortcut) -> Unit,
     val remove: (AppEntry) -> Unit,                            // お気に入りから外す
-    val openAppInfo: (AppEntry) -> Unit
+    val openAppInfo: (AppEntry) -> Unit,
+    // お気に入り専用のグループ（v0.14.0〜）
+    val groups: Map<String, String> = emptyMap(),              // AppEntry.key → グループ名
+    val setGroup: (AppEntry, String?) -> Unit = { _, _ -> },   // null はグループなし
+    val renameGroup: (String, String) -> Unit = { _, _ -> }
 )
+
+/** グループに入れていないアプリのタブ名 */
+private const val NO_GROUP = "その他"
 
 private val GRID_CELL_MIN_WIDTH = 76.dp
 private val GRID_CELL_HEIGHT = 86.dp
@@ -102,11 +109,23 @@ fun FavoritesPanel(
     onReorder: (List<String>) -> Unit,
     actions: FavoriteActions
 ) {
-    // ---- 種類のタブ（お気に入りにある種類だけ。設定で非表示にできる） ----
+    // ---- タブ（設定で非表示にできる） ----
+    // お気に入り専用のグループが 1 つでもあればグループで、無ければアプリの種類で分ける（v0.14.0〜）
     var selectedTab by rememberSaveable { mutableStateOf<String?>(null) }  // null は「すべて」
-    val present = remember(favorites, categories) {
-        val inUse = favorites.map { categories.of(it) }.toSet()
-        categories.all.filter { it in inUse } + inUse.filterNot { it in categories.all }
+    val groups = actions.groups
+    val useGroups = remember(favorites, groups) { favorites.any { it.key in groups } }
+    val tabOf: (AppEntry) -> String = remember(useGroups, groups, categories) {
+        if (useGroups) { app -> groups[app.key] ?: NO_GROUP } else { app -> categories.of(app) }
+    }
+    val present = remember(favorites, categories, groups, useGroups) {
+        if (useGroups) {
+            // グループはお気に入りの並び順で最初に出てきた順。グループなしのアプリは最後に「その他」
+            val named = favorites.mapNotNull { groups[it.key] }.distinct()
+            if (favorites.any { it.key !in groups }) named + NO_GROUP else named
+        } else {
+            val inUse = favorites.map { categories.of(it) }.toSet()
+            categories.all.filter { it in inUse } + inUse.filterNot { it in categories.all }
+        }
     }
     val tabsEnabled = showCategoryTabs && present.size > 1
     // 切り替えの順番：すべて → 各種類（端まで行ったら反対側に戻る）
@@ -124,8 +143,8 @@ fun FavoritesPanel(
         selectedTab = tabs[(i + step + tabs.size) % tabs.size]
     }
 
-    val shown = remember(favorites, categories, tab) {
-        if (tab == null) favorites else favorites.filter { categories.of(it) == tab }
+    val shown = remember(favorites, categories, groups, tab) {
+        if (tab == null) favorites else favorites.filter { tabOf(it) == tab }
     }
 
     Column(Modifier.fillMaxSize().padding(start = 6.dp, top = 2.dp, end = 6.dp)) {
@@ -198,7 +217,7 @@ fun FavoritesPanel(
                 },
                 label = "favorites-tab"
             ) { t ->
-                val list = if (t == tab) shown else if (t == null) favorites else favorites.filter { categories.of(it) == t }
+                val list = if (t == tab) shown else if (t == null) favorites else favorites.filter { tabOf(it) == t }
                 ReorderableGrid(list, columns, cellW, cellH, grid, loadIcon, onLaunch, onReorder, actions)
             }
         }
@@ -435,6 +454,18 @@ private fun FavoriteMenu(app: AppEntry, expanded: Boolean, onDismiss: () -> Unit
     val shortcuts by produceState<List<AppShortcut>?>(null, expanded, app.key) {
         value = if (expanded) actions.loadShortcuts(app) else null
     }
+    // グループを選ぶダイアログ（v0.14.0〜）
+    var showGroupDialog by remember { mutableStateOf(false) }
+    if (showGroupDialog) {
+        FavoriteGroupDialog(
+            app = app,
+            current = actions.groups[app.key],
+            groups = actions.groups.values.distinct(),
+            onSelect = { actions.setGroup(app, it); showGroupDialog = false },
+            onRename = { old, new -> actions.renameGroup(old, new); showGroupDialog = false },
+            onDismiss = { showGroupDialog = false }
+        )
+    }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         Text(app.label, color = IhlColors.TextDim, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         shortcuts.orEmpty().forEach { sc ->
@@ -447,6 +478,13 @@ private fun FavoriteMenu(app: AppEntry, expanded: Boolean, onDismiss: () -> Unit
             )
         }
         if (!shortcuts.isNullOrEmpty()) HorizontalDivider(color = IhlColors.Line)
+        DropdownMenuItem(
+            text = { Text(actions.groups[app.key]?.let { "グループ：$it" } ?: "グループに入れる…") },
+            onClick = {
+                onDismiss()
+                showGroupDialog = true
+            }
+        )
         DropdownMenuItem(
             text = { Text("お気に入りから外す") },
             onClick = {

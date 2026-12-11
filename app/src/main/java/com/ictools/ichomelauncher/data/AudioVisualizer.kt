@@ -11,7 +11,7 @@ import kotlin.math.pow
 /**
  * 出力ミックス（セッション0）の音を Visualizer で解析し、波形またはスペクトラムを返す。
  * マイク入力は使わない（Android の仕様上 RECORD_AUDIO 権限が必要なだけ）。
- * 表示中かつ再生中の間だけ [start] し、それ以外は [stop] して電池消費を抑える。
+ * 直接は使わず [VisualizerHub] から使う（メディアパネルと「音楽に合わせて枠が光る」で 1 つを共有する）。
  */
 class AudioVisualizer {
 
@@ -23,11 +23,11 @@ class AudioVisualizer {
     private var visualizer: Visualizer? = null
 
     /**
-     * 解析を開始する。[onData] には 0〜1 に正規化した値が届く
-     * （波形：サンプル列、0.5 が無音／スペクトラム：低音→高音のバー）。
-     * 開始できなければ例外メッセージを返す。
+     * 解析を開始する。波形とスペクトラムを両方受け取る（v0.14.0〜。共有して使うため）。
+     * [onWave] には 0〜1 に正規化したサンプル列（0.5 が無音）、[onFft] には低音→高音のバー（0〜1）が届く。
+     * 開始できなければ例外の名前を返す。
      */
-    fun start(spectrum: Boolean, onData: (FloatArray) -> Unit): String? {
+    fun start(onWave: (FloatArray) -> Unit, onFft: (FloatArray) -> Unit): String? {
         stop()
         return try {
             val v = Visualizer(0)
@@ -38,13 +38,13 @@ class AudioVisualizer {
             val rate = Visualizer.getMaxCaptureRate() / 2
             v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
                 override fun onWaveFormDataCapture(vis: Visualizer?, waveform: ByteArray?, samplingRate: Int) {
-                    if (waveform != null) onData(toWaveform(waveform))
+                    if (waveform != null) onWave(toWaveform(waveform))
                 }
 
                 override fun onFftDataCapture(vis: Visualizer?, fft: ByteArray?, samplingRate: Int) {
-                    if (fft != null) onData(toSpectrum(fft))
+                    if (fft != null) onFft(toSpectrum(fft))
                 }
-            }, rate, !spectrum, spectrum)
+            }, rate, true, true)
             v.enabled = true
             visualizer = v
             null

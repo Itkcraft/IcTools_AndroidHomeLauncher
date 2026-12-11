@@ -58,6 +58,7 @@ object CommandHelp {
                 e("speed | spd", "速度メーター（GPS）", "speed", "spd"),
                 e("heading | hdg", "帯状の方位計（FPS ゲーム風）", "heading", "hdg"),
                 e("games | game", "ゲームパネル（ゲームの一覧と温度・RAM・バッテリー）", "games", "game"),
+                e("weather | wx", "天気パネル（今の天気・今日と明日・12 時間先）", "weather", "wx"),
                 e("trip reset", "速度メーターの最高速度・距離・時間を 0 に", "trip", insert = "trip reset"),
                 e("dash", "ダッシュボード配置（ターミナル・速度・コンパス・時計を並べる）", "dash"),
                 e("?", "ヘルプパネル", "?"),

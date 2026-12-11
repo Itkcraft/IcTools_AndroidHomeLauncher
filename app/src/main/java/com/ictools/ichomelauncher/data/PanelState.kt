@@ -28,12 +28,13 @@ object PanelIds {
     const val SPEED = "speed"
     const val HEADING = "heading"   // 帯状の方位計（FPS ゲーム風、v0.12.0〜）
     const val GAMES = "games"       // ゲームパネル（ゲームの一覧＋端末の状態、v0.13.0〜）
+    const val WEATHER = "weather"   // 天気パネル（Open-Meteo、v0.14.0〜）
 
     /** メモパネルのID接頭辞 */
     const val MEMO_PREFIX = "memo:"
 
     /** 1 つずつしか開かないパネル */
-    val SINGLETONS = listOf(TERMINAL, DRAWER, SETTINGS, MEDIA, SCHEDULE, HISTORY, CLOCK, CALENDAR, STATUS, NETWORK, FAVORITES, PAD, SOUND, HELP, PATTERN, HTML, COMPASS, SPEED, HEADING, GAMES)
+    val SINGLETONS = listOf(TERMINAL, DRAWER, SETTINGS, MEDIA, SCHEDULE, HISTORY, CLOCK, CALENDAR, STATUS, NETWORK, FAVORITES, PAD, SOUND, HELP, PATTERN, HTML, COMPASS, SPEED, HEADING, GAMES, WEATHER)
 
     fun isMemo(id: String): Boolean = id.startsWith(MEMO_PREFIX)
     fun memoPanelId(memoId: String): String = MEMO_PREFIX + memoId
@@ -61,6 +62,7 @@ object PanelIds {
         SPEED -> "Speed"
         HEADING -> "Heading"
         GAMES -> "Games"
+        WEATHER -> "Weather"
         else -> if (isMemo(id)) "Memo" else id
     }
 }
@@ -68,7 +70,7 @@ object PanelIds {
 // パネル1枚分の保存データ
 @Serializable
 data class PanelState(
-    val id: String,        // パネルID（terminal / drawer / settings / media / schedule / history / clock / calendar / status / network / favorites / pad / sound / help / pattern / html / compass / speed / heading / games / memo:<ID>）
+    val id: String,        // パネルID（terminal / drawer / settings / media / schedule / history / clock / calendar / status / network / favorites / pad / sound / help / pattern / html / compass / speed / heading / games / weather / memo:<ID>）
     val xDp: Float,        // 左上X座標（dp）
     val yDp: Float,        // 左上Y座標（dp）
     val widthDp: Float,    // 幅（dp）

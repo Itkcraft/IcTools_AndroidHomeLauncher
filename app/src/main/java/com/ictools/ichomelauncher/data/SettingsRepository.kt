@@ -121,6 +121,10 @@ data class LauncherSettings(
     val media: MediaSettings = MediaSettings(),
     val highRefreshRate: Boolean = false,         // 画面を端末の最大リフレッシュレートで動かす（v0.13.0〜）
     val animations: Boolean = true,               // パネルの開閉などのアニメーション（v0.13.0〜）
+    val borderSweep: Boolean = true,              // パネルの枠をときどき光が走る（v0.14.0〜）
+    val musicPulse: Boolean = true,               // 音楽に合わせてフォーカス中の枠が光る（v0.14.0〜、要マイク権限）
+    val padTrail: Boolean = true,                 // Pad パネルで指の跡を光の線で残す（v0.14.0〜）
+    val phoneMount: PhoneMount = PhoneMount.AUTO, // スマホの置き方（コンパスの基準。v0.14.0〜）
     val sounds: UiSoundSettings = UiSoundSettings()
 ) {
     companion object {
@@ -161,6 +165,10 @@ class SettingsRepository(private val context: Context) {
     private val keyVisualizerMode = stringPreferencesKey("media_visualizer_mode")
     private val keyHighRefresh = booleanPreferencesKey("high_refresh_rate")
     private val keyAnimations = booleanPreferencesKey("animations")
+    private val keyBorderSweep = booleanPreferencesKey("border_sweep")
+    private val keyMusicPulse = booleanPreferencesKey("music_pulse")
+    private val keyPadTrail = booleanPreferencesKey("pad_trail")
+    private val keyPhoneMount = stringPreferencesKey("phone_mount")
     private val keySoundsEnabled = booleanPreferencesKey("ui_sounds_enabled")
     private val keySoundsVolume = floatPreferencesKey("ui_sounds_volume")
     private val keySoundsCustom = stringPreferencesKey("ui_sounds_custom")
@@ -205,6 +213,10 @@ class SettingsRepository(private val context: Context) {
             media = media,
             highRefreshRate = this[keyHighRefresh] ?: false,
             animations = this[keyAnimations] ?: true,
+            borderSweep = this[keyBorderSweep] ?: true,
+            musicPulse = this[keyMusicPulse] ?: true,
+            padTrail = this[keyPadTrail] ?: true,
+            phoneMount = PhoneMount.fromId(this[keyPhoneMount]),
             sounds = UiSoundSettings(
                 enabled = this[keySoundsEnabled] ?: false,
                 volume = (this[keySoundsVolume] ?: 0.6f).coerceIn(0f, 1f),
@@ -294,6 +306,22 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAnimations(enabled: Boolean) {
         context.ihlDataStore.edit { it[keyAnimations] = enabled }
+    }
+
+    suspend fun setPhoneMount(mount: PhoneMount) {
+        context.ihlDataStore.edit { it[keyPhoneMount] = mount.id }
+    }
+
+    suspend fun setBorderSweep(enabled: Boolean) {
+        context.ihlDataStore.edit { it[keyBorderSweep] = enabled }
+    }
+
+    suspend fun setMusicPulse(enabled: Boolean) {
+        context.ihlDataStore.edit { it[keyMusicPulse] = enabled }
+    }
+
+    suspend fun setPadTrail(enabled: Boolean) {
+        context.ihlDataStore.edit { it[keyPadTrail] = enabled }
     }
 
     suspend fun setSounds(s: UiSoundSettings) {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -62,6 +63,8 @@ import com.ictools.ichomelauncher.ui.motion.CompassPanel
 import com.ictools.ichomelauncher.ui.motion.HeadingPanel
 import com.ictools.ichomelauncher.ui.motion.MotionActions
 import com.ictools.ichomelauncher.ui.motion.SpeedPanel
+import com.ictools.ichomelauncher.ui.weather.WeatherActions
+import com.ictools.ichomelauncher.ui.weather.WeatherPanel
 import com.ictools.ichomelauncher.ui.network.NetworkActions
 import com.ictools.ichomelauncher.ui.network.NetworkPanel
 import com.ictools.ichomelauncher.ui.panel.FloatingPanel
@@ -70,6 +73,7 @@ import com.ictools.ichomelauncher.ui.settings.SettingsActions
 import com.ictools.ichomelauncher.ui.settings.SettingsPanel
 import com.ictools.ichomelauncher.ui.status.StatusPanel
 import com.ictools.ichomelauncher.ui.terminal.TerminalPanel
+import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.min
 
@@ -128,6 +132,22 @@ fun LauncherScreen(vm: LauncherViewModel, onOpenHomeSettings: () -> Unit) {
         val imeHeightDp = WindowInsets.ime.getBottom(density) / density.density
 
         val animations = settings.animations
+        // 枠を走る光（v0.14.0〜）：しばらく置きに 0→1 を 1 回進める。全パネルで同じ値を使い、走り出す位置だけずらす
+        val sweep = remember { Animatable(-1f) }
+        LaunchedEffect(settings.borderSweep, animations) {
+            if (!(settings.borderSweep && animations)) {
+                sweep.snapTo(-1f)
+                return@LaunchedEffect
+            }
+            while (true) {
+                delay(7000)
+                sweep.snapTo(0f)
+                sweep.animateTo(1f, tween(1600, easing = LinearEasing))
+                sweep.snapTo(-1f)
+            }
+        }
+        // 音楽の強さ（v0.14.0〜）。ここでは値を読まず、枠を描くときだけ読む（毎回の再構成を避ける）
+        val musicLevel = vm.musicLevel.collectAsStateWithLifecycle()
         // 閉じたパネルも消えるアニメーションの間は描くので、全パネルを回す（v0.13.0〜）
         panels.forEach { panel ->
             key(panel.id) {
@@ -169,7 +189,10 @@ fun LauncherScreen(vm: LauncherViewModel, onOpenHomeSettings: () -> Unit) {
                         onDragEnd = vm::onDragEnd,
                         modifier = Modifier.zIndex(panel.zOrder.toFloat() + 1f),
                         appear = { appear.value },
-                        animations = animations
+                        animations = animations,
+                        sweep = { sweep.value },
+                        sweepPhase = (panel.id.hashCode() and 0xffff) / 65536f,
+                        pulse = if (settings.musicPulse && panel.id == focusedId) { { musicLevel.value } } else { { 0f } }
                     ) {
                         PanelContent(panel.id, memo, vm, onOpenHomeSettings)
                     }
@@ -277,7 +300,11 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setSounds = { vm.setSounds(it) },
                     pickSound = vm::pickSound,
                     resetSound = vm::resetSound,
-                    previewSound = { vm.previewSound(it) }
+                    previewSound = { vm.previewSound(it) },
+                    setBorderSweep = { vm.setBorderSweep(it) },
+                    setMusicPulse = { vm.setMusicPulse(it) },
+                    setPadTrail = { vm.setPadTrail(it) },
+                    setPhoneMount = { vm.setPhoneMount(it) }
                 )
             )
         }
@@ -292,7 +319,8 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     hasNotificationAccess = permissions.notificationAccess,
                     hasRecordAudio = permissions.recordAudio,
                     settings = settings.media,
-                    eq = eq
+                    eq = eq,
+                    visualizer = vm.visualizer
                 ),
                 actions = MediaActions(
                     playPause = vm::mediaPlayPause,
@@ -352,9 +380,31 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             )
         }
 
-        PanelIds.CLOCK -> ClockPanel()
+        PanelIds.CLOCK -> {
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            ClockPanel(animate = settings.animations)
+        }
 
-        PanelIds.PAD -> PadPanel(onGesture = vm::onPadGesture)
+        PanelIds.PAD -> {
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            PadPanel(onGesture = vm::onPadGesture, trail = settings.padTrail)
+        }
+
+        PanelIds.WEATHER -> {
+            val weather by vm.weather.collectAsStateWithLifecycle()
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            val weatherActions = remember(vm) {
+                WeatherActions(
+                    acquire = vm::acquireWeather,
+                    release = vm::releaseWeather,
+                    refresh = vm::refreshWeather,
+                    onPermissionResult = vm::refreshPermissions,
+                    openLocationSettings = { vm.startActivitySafely(Permissions.locationSettingsIntent()); Unit },
+                    openAppInfo = openAppInfo
+                )
+            }
+            WeatherPanel(weather, permissions, settings.animations, weatherActions)
+        }
 
         PanelIds.SOUND -> SoundPanel(sound = vm.sound, requestWriteSettings = vm::requestWriteSettings)
 
@@ -461,6 +511,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             val settings by vm.settings.collectAsStateWithLifecycle()
             val categories by vm.categories.collectAsStateWithLifecycle()
             val badges by vm.notificationCounts.collectAsStateWithLifecycle()
+            val groups by vm.favoriteGroups.collectAsStateWithLifecycle()
             FavoritesPanel(
                 favorites = favorites,
                 grid = settings.favoritesGrid,
@@ -475,7 +526,10 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     loadShortcuts = vm::shortcutsOf,
                     openShortcut = { vm.startShortcut(it) },
                     remove = vm::removeFavorite,
-                    openAppInfo = { vm.openAppInfo(it) }
+                    openAppInfo = { vm.openAppInfo(it) },
+                    groups = groups,
+                    setGroup = vm::setFavoriteGroup,
+                    renameGroup = vm::renameFavoriteGroup
                 )
             )
         }

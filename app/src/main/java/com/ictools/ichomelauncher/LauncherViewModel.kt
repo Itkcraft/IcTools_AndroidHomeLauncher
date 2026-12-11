@@ -21,6 +21,7 @@ import com.ictools.ichomelauncher.data.Memo
 import com.ictools.ichomelauncher.data.MemoRepository
 import com.ictools.ichomelauncher.data.MotionMonitor
 import com.ictools.ichomelauncher.data.MotionState
+import com.ictools.ichomelauncher.data.PhoneMount
 import com.ictools.ichomelauncher.data.NotificationHistory
 import com.ictools.ichomelauncher.data.NotificationRecord
 import com.ictools.ichomelauncher.data.PanelIds
@@ -43,6 +44,9 @@ import com.ictools.ichomelauncher.data.CustomSound
 import com.ictools.ichomelauncher.data.UiSoundEvent
 import com.ictools.ichomelauncher.data.UiSoundSettings
 import com.ictools.ichomelauncher.data.UiSounds
+import com.ictools.ichomelauncher.data.VisualizerHub
+import com.ictools.ichomelauncher.data.WeatherRepository
+import com.ictools.ichomelauncher.data.WeatherState
 import com.ictools.ichomelauncher.data.HtmlAddResult
 import com.ictools.ichomelauncher.data.HtmlEntry
 import com.ictools.ichomelauncher.data.HtmlLibrary
@@ -306,6 +310,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             terminal.restoreHistory(historyRepository.loadCommands())
             _launchHistory.value = historyRepository.loadLaunches()
             _favoriteKeys.value = favoritesRepository.load()
+            _favoriteGroups.value = favoritesRepository.loadGroups()
             aliases = aliasRepository.load()
             _htmlLibrary.value = htmlRepository.load()
             _categories.value = categoryRepository.load()
@@ -514,7 +519,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             closed(PanelIds.SPEED, min(w - 32f, 300f), min(400f, h * 0.65f), h * 0.1f, 16),
             closed(PanelIds.HEADING, min(w - 32f, 420f), 130f, h * 0.06f, 17),
             closed(PanelIds.GAMES, min(w - 32f, 360f), min(440f, h * 0.6f), h * 0.08f, 18),
-            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 19)
+            closed(PanelIds.WEATHER, min(w - 32f, 320f), min(360f, h * 0.55f), h * 0.1f, 19),
+            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 20)
         ).map { clamp(it) }
     }
 
@@ -798,6 +804,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.OPEN_SPEED -> openPanel(PanelIds.SPEED)
             GestureAction.OPEN_HEADING -> openPanel(PanelIds.HEADING)
             GestureAction.OPEN_GAMES -> openPanel(PanelIds.GAMES)
+            GestureAction.OPEN_WEATHER -> openPanel(PanelIds.WEATHER)
             GestureAction.LAYOUT_DASH -> applyDashboard()
             GestureAction.MEDIA_PLAY_PAUSE -> mediaRepository.playPause()
             GestureAction.MEDIA_NEXT -> mediaRepository.next()
@@ -916,7 +923,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (app.key !in _favoriteKeys.value) saveFavorites(_favoriteKeys.value + app.key)
     }
 
-    fun removeFavorite(app: AppEntry) = saveFavorites(_favoriteKeys.value - app.key)
+    fun removeFavorite(app: AppEntry) {
+        saveFavorites(_favoriteKeys.value - app.key)
+        if (app.key in _favoriteGroups.value) saveFavoriteGroups(_favoriteGroups.value - app.key)
+    }
+
+    // ---- お気に入り専用のグループ（v0.14.0〜） ----
+
+    private val _favoriteGroups = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** AppEntry.key → グループ名 */
+    val favoriteGroups: StateFlow<Map<String, String>> = _favoriteGroups.asStateFlow()
+
+    private fun saveFavoriteGroups(groups: Map<String, String>) {
+        _favoriteGroups.value = groups
+        viewModelScope.launch { favoritesRepository.saveGroups(groups) }
+    }
+
+    /** アプリのグループを変える（null・空ならグループなし） */
+    fun setFavoriteGroup(app: AppEntry, group: String?) {
+        val name = group?.trim()?.take(20)
+        saveFavoriteGroups(if (name.isNullOrEmpty()) _favoriteGroups.value - app.key else _favoriteGroups.value + (app.key to name))
+    }
+
+    /** グループの名前を変える（同じ名前のグループがあれば 1 つにまとまる） */
+    fun renameFavoriteGroup(old: String, new: String) {
+        val name = new.trim().take(20)
+        if (name.isEmpty() || name == old) return
+        saveFavoriteGroups(_favoriteGroups.value.mapValues { (_, g) -> if (g == old) name else g })
+    }
 
     fun toggleFavorite(app: AppEntry) {
         if (app.key in _favoriteKeys.value) removeFavorite(app) else addFavorite(app)
@@ -1143,6 +1177,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setHighRefreshRate(enabled: Boolean) = viewModelScope.launch { settingsRepository.setHighRefreshRate(enabled) }
     fun setAnimations(enabled: Boolean) = viewModelScope.launch { settingsRepository.setAnimations(enabled) }
+    fun setPhoneMount(mount: PhoneMount) = viewModelScope.launch { settingsRepository.setPhoneMount(mount) }
+    fun setBorderSweep(enabled: Boolean) = viewModelScope.launch { settingsRepository.setBorderSweep(enabled) }
+    fun setMusicPulse(enabled: Boolean) = viewModelScope.launch { settingsRepository.setMusicPulse(enabled) }
+    fun setPadTrail(enabled: Boolean) = viewModelScope.launch { settingsRepository.setPadTrail(enabled) }
+
+    // ---- 音の解析の共有・音楽に合わせて枠が光る（v0.14.0〜） ----
+
+    /** 出力音声の解析。メディアパネルの波形と、枠を光らせる処理で 1 つを共有する */
+    val visualizer = VisualizerHub()
+
+    /** 今の音の大きさ（0〜1）。フォーカス中のパネルの枠を光らせるのに使う */
+    val musicLevel: StateFlow<Float> = visualizer.level
+
+    // 「音楽に合わせて枠が光る」で解析を使っているか
+    private var pulseHeld = false
+
+    /** IHL が前面にあるか（Activity の onResume / onPause から呼ぶ） */
+    fun setResumed(resumed: Boolean) = visualizer.setResumed(resumed)
+
+    // ---- 天気（v0.14.0〜） ----
+
+    private val weatherRepository = WeatherRepository(application, viewModelScope)
+    val weather: StateFlow<WeatherState> = weatherRepository.state
+    fun acquireWeather() = weatherRepository.acquire()
+    fun releaseWeather() = weatherRepository.release()
+    fun refreshWeather() = weatherRepository.refresh()
 
     private val _displayRates = MutableStateFlow(DisplayRates())
 
@@ -1261,6 +1321,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             settings.map { it.sounds }.distinctUntilChanged().collect { uiSounds.apply(it) }
         }
+        // 音の解析を動かす条件（再生中・マイク権限）を渡す
+        viewModelScope.launch {
+            media.map { it?.isPlaying == true }.distinctUntilChanged().collect { visualizer.setPlaying(it) }
+        }
+        viewModelScope.launch {
+            permissions.map { it.recordAudio }.distinctUntilChanged().collect { visualizer.setPermitted(it) }
+        }
+        // スマホの置き方をコンパスに渡す
+        viewModelScope.launch {
+            settings.map { it.phoneMount }.distinctUntilChanged().collect { motionMonitor.mount = it }
+        }
+        // 「音楽に合わせて枠が光る」が ON の間は解析を使う
+        viewModelScope.launch {
+            settings.map { it.musicPulse }.distinctUntilChanged().collect { on ->
+                if (on && !pulseHeld) visualizer.acquire()
+                if (!on && pulseHeld) visualizer.release()
+                pulseHeld = on
+            }
+        }
     }
 
     override fun onCleared() {
@@ -1270,6 +1349,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         networkMonitor.stop()
         torch.close()
         uiSounds.release()
+        visualizer.close()
         super.onCleared()
     }
 }
