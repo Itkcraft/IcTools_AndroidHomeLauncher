@@ -57,6 +57,7 @@ object CommandHelp {
                 e("compass", "コンパス（磁気センサー＋GPS の進行方向）", "compass"),
                 e("speed | spd", "速度メーター（GPS）", "speed", "spd"),
                 e("heading | hdg", "帯状の方位計（FPS ゲーム風）", "heading", "hdg"),
+                e("games | game", "ゲームパネル（ゲームの一覧と温度・RAM・バッテリー）", "games", "game"),
                 e("trip reset", "速度メーターの最高速度・距離・時間を 0 に", "trip", insert = "trip reset"),
                 e("dash", "ダッシュボード配置（ターミナル・速度・コンパス・時計を並べる）", "dash"),
                 e("?", "ヘルプパネル", "?"),
@@ -104,6 +105,17 @@ object CommandHelp {
                 e("memos", "メモの一覧", "memos"),
                 e("memos <n>", "n 番のメモを開く", "memos", insert = "memos "),
                 e("memos rm <n>", "n 番のメモを削除", "memos", insert = "memos rm ")
+            )
+        ),
+        HelpSection(
+            "controller",
+            listOf(
+                e("L1 / R1", "開いているパネルを順に前面へ（ゲームパッド）", "controller", insert = ""),
+                e("十字キー / 左スティック", "ゲームパネルではゲームを選ぶ、ほかのパネルは位置を動かす", "controller", insert = ""),
+                e("A", "ゲームパネルで選んだゲームを起動", "controller", insert = ""),
+                e("B", "前面のパネルを閉じる", "controller", insert = ""),
+                e("X / Y", "Apps ／ Games を開く", "controller", insert = ""),
+                e("START / SELECT", "Terminal ／ Settings を開く", "controller", insert = "")
             )
         ),
         HelpSection(

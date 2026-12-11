@@ -1,5 +1,8 @@
 package com.ictools.ichomelauncher.ui.settings
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,7 +37,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ictools.ichomelauncher.BuildConfig
+import com.ictools.ichomelauncher.DisplayRates
 import com.ictools.ichomelauncher.data.Appearance
+import com.ictools.ichomelauncher.data.UiSoundEvent
+import com.ictools.ichomelauncher.data.UiSoundSettings
 import com.ictools.ichomelauncher.data.AssistMethod
 import com.ictools.ichomelauncher.data.LauncherSettings
 import com.ictools.ichomelauncher.data.MediaSettings
@@ -75,12 +81,25 @@ class SettingsActions(
     val alignAllToGrid: () -> Unit,
     val setRotationEnabled: (Boolean) -> Unit,
     val applyDashboard: () -> Unit,
-    val setFavoritesCategoryTabs: (Boolean) -> Unit
+    val setFavoritesCategoryTabs: (Boolean) -> Unit,
+    // v0.13.0〜
+    val setHighRefreshRate: (Boolean) -> Unit,
+    val setAnimations: (Boolean) -> Unit,
+    val setSounds: (UiSoundSettings) -> Unit,
+    val pickSound: (UiSoundEvent, Uri) -> Unit,
+    val resetSound: (UiSoundEvent) -> Unit,
+    val previewSound: (UiSoundEvent) -> Unit
 )
 
 /** 設定パネルの中身：背景／ジェスチャー／パネル／情報 */
 @Composable
-fun SettingsPanel(settings: LauncherSettings, blurAvailable: Boolean, permissions: PermissionState, actions: SettingsActions) {
+fun SettingsPanel(
+    settings: LauncherSettings,
+    blurAvailable: Boolean,
+    permissions: PermissionState,
+    rates: DisplayRates,
+    actions: SettingsActions
+) {
     Column(
         Modifier
             .fillMaxSize()
@@ -117,6 +136,29 @@ fun SettingsPanel(settings: LauncherSettings, blurAvailable: Boolean, permission
         // ---- 見た目 ----
         SectionHeader("見た目")
         AppearanceSection(settings.appearance, actions.setAppearance)
+
+        // ---- 画面・演出（v0.13.0〜） ----
+        SectionHeader("画面・演出")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("高リフレッシュレート", Modifier.weight(1f))
+            ToggleButton(settings.highRefreshRate) { actions.setHighRefreshRate(it) }
+        }
+        val rateText = if (rates.max > 0f) "今 %.0fHz ／ この端末の最大 %.0fHz".format(rates.current, rates.max) else "リフレッシュレートを取得できません"
+        Text(rateText, color = IhlColors.TextDim, fontSize = 11.sp)
+        Text(
+            "ON：IHL を表示している間、画面を最大のリフレッシュレートで動かすよう OS に頼みます（電池の減りが早くなります）。実際に切り替わるかは端末の設定しだいです",
+            color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("アニメーション", Modifier.weight(1f))
+            ToggleButton(settings.animations) { actions.setAnimations(it) }
+        }
+        Text("パネルの開閉・フォーカスの枠などの動き", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+
+        // ---- 操作音（v0.13.0〜） ----
+        SectionHeader("操作音")
+        SoundSection(settings.sounds, actions)
 
         // ---- メディア ----
         SectionHeader("メディア")
@@ -256,6 +298,58 @@ fun SettingsPanel(settings: LauncherSettings, blurAvailable: Boolean, permission
         Spacer(Modifier.height(8.dp))
         LicenseViewer()
     }
+}
+
+/** 操作音：ON/OFF・音量・場面ごとの音（内蔵の電子音か、自分で選んだファイル） */
+@Composable
+private fun SoundSection(sounds: UiSoundSettings, actions: SettingsActions) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("操作音を鳴らす", Modifier.weight(1f))
+        ToggleButton(sounds.enabled) { actions.setSounds(sounds.copy(enabled = it)) }
+    }
+    LabeledSlider(
+        label = "音量",
+        value = sounds.volume * 100f,
+        range = 0f..100f,
+        valueText = "${(sounds.volume * 100).roundToInt()}%",
+        enabled = sounds.enabled,
+        onChange = { actions.setSounds(sounds.copy(volume = it / 100f)) }
+    )
+    // どの場面の音を選んでいるか（ファイルピッカーから戻ったときに使う）
+    var picking by remember { mutableStateOf<UiSoundEvent?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val event = picking
+        picking = null
+        if (uri != null && event != null) actions.pickSound(event, uri)
+    }
+    UiSoundEvent.entries.forEach { event ->
+        Spacer(Modifier.height(6.dp))
+        val custom = sounds.custom[event.id]
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(event.label)
+                Text(
+                    custom?.name ?: "内蔵（電子音）",
+                    color = IhlColors.TextDim, fontSize = 10.sp, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+            WireButton("▶") { actions.previewSound(event) }
+            Spacer(Modifier.width(4.dp))
+            WireButton("選ぶ") {
+                picking = event
+                picker.launch(arrayOf("audio/*"))
+            }
+            if (custom != null) {
+                Spacer(Modifier.width(4.dp))
+                WireButton("内蔵") { actions.resetSound(event) }
+            }
+        }
+    }
+    Text(
+        "「選ぶ」で端末にある音のファイル（魔王魂などからダウンロードしたもの）を場面ごとに割り当てられます。短い効果音向けです（長いファイルは途中で切れることがあります）。ファイルは端末から読むだけで、IHL の中には入れません",
+        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+    )
 }
 
 @Composable

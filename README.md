@@ -4,7 +4,7 @@
 
 - ホーム画面上の表示名：**IHL**
 - パッケージ名：`com.ictools.ichomelauncher`
-- バージョン：**v0.12.0**（ベータ版）
+- バージョン：**v0.13.0**（ベータ版）
 - 作者：IcTools
 - 対応 OS：Android 12（API 31）以降／縦・横画面（端末の自動回転に従う。設定で縦固定にもできる）
 
@@ -13,7 +13,7 @@
 ## 機能
 
 - OS の壁紙をそのまま表示し、ウィンドウ背後のぼかし（端末が対応している場合）とスモーク（暗さ）を重ねる
-- フローティングパネル（Terminal / Apps / Settings / Media / Schedule / History / Memo / Clock / Calendar / Status / Network / Favorites / Pad / Sound / Help / Pattern / HTML / Compass / Speed / Heading）
+- フローティングパネル（Terminal / Apps / Settings / Media / Schedule / History / Memo / Clock / Calendar / Status / Network / Favorites / Pad / Sound / Help / Pattern / HTML / Compass / Speed / Heading / Games）
   - タイトルバーのドラッグで移動、右下の三角ハンドルでリサイズ（最小 160×120dp）
   - タッチしたパネルが最前面になる
   - タイトルバーの `⋮` から位置・サイズを固定できる（固定中のパネルは閉じられない）
@@ -42,6 +42,11 @@
 - コンパスパネル：方位の文字盤・16 方位・緯度経度・高度。止まっているときは磁気センサー（真北に補正）、動いているときは GPS の進行方向を使う
 - 速度メーターパネル：GPS の速度を弧のメーターと数字で表示。最高・平均速度、距離、動いていた時間、高度、精度、衛星数
   - コンパス・速度メーターは横長のパネルにすると左右、縦長にすると上下に並び替わる
+- ゲームパネル（Games）：種類が「ゲーム」のアプリを最近遊んだ順に並べる。上にバッテリー（残量・温度）・RAM・発熱・リフレッシュレートを表示
+- ゲームパッド操作：L1/R1 でパネル切り替え、十字キー・左スティックでゲームを選ぶ（ほかのパネルは位置を動かす）、A で起動、B で閉じる、X/Y/START/SELECT で Apps/Games/Terminal/Settings
+- 高リフレッシュレート：設定で ON にすると、IHL の表示中は端末の最大リフレッシュレートで動かすよう OS に頼む（電池の減りが早くなる）
+- アニメーション：パネルの開閉（ふわっと出る・消える）、フォーカスの枠の色と太さ。設定で OFF にできる
+- 操作音：パネルの開閉・アプリ起動・コントローラーの選択で鳴る（既定は OFF）。内蔵はコードで作った電子音で、場面ごとに端末の音のファイルを割り当てられる
 - 方位テープパネル（Heading）：FPS ゲームの画面上部にあるような帯状の方位計。今の方位の 3 桁の数字、5° ごとの目盛り、8 方位の文字（方位の取り方はコンパスと同じ）
   - GPS・センサーは表示している間だけ動かす（隠れている間の距離は数えない）
 - パターンパネル：パターン認証のような点をなぞって線をつなぐ手遊び（3×3〜5×5）
@@ -88,6 +93,7 @@
 | `compass` | コンパスパネルを開く |
 | `speed` / `spd` | 速度メーターパネルを開く |
 | `heading` / `hdg` | 方位テープパネルを開く |
+| `games` / `game` | ゲームパネルを開く |
 | `trip reset` | 速度メーターの最高速度・距離・時間を 0 に戻す |
 | `dash` | ダッシュボード配置にする（今の向き） |
 | `help` / `help 3` / `help calc` | ヘルプ（ページ表示／コマンドの説明） |
@@ -122,7 +128,7 @@
 | `pinch_in` | 画面全体 | `none` |
 | `pinch_out` | 画面全体 | `close_focused` |
 
-選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_compass` / `open_speed` / `open_heading` / `layout_dash` / `new_memo` / `close_focused` / `close_all`
+選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_compass` / `open_speed` / `open_heading` / `open_games` / `layout_dash` / `new_memo` / `close_focused` / `close_all`
 
 - 画面端のシステムジェスチャー領域（ホーム・戻る）で始まったスワイプは無視します
 - Pad パネルでは、背景とは別に tap / swipe（上下左右）/ double_tap / long_press の割り当てを設定できます（設定パネルの「タッチパッド」）

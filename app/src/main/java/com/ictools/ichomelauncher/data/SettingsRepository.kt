@@ -11,6 +11,7 @@ import com.ictools.ichomelauncher.gesture.GestureAction
 import com.ictools.ichomelauncher.gesture.GestureType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /** 背景（ぼかし・スモーク）の設定値 */
@@ -78,6 +79,17 @@ enum class AssistMethod(val id: String, val label: String) {
     }
 }
 
+/** 自分で選んだ操作音（ファイルの URI と表示名） */
+@Serializable
+data class CustomSound(val uri: String, val name: String)
+
+/** 操作音の設定（v0.13.0〜） */
+data class UiSoundSettings(
+    val enabled: Boolean = false,                 // 操作音を鳴らす（既定は OFF）
+    val volume: Float = 0.6f,                     // 0〜1
+    val custom: Map<String, CustomSound> = emptyMap() // UiSoundEvent.id → 自分で選んだ音
+)
+
 /** 設定全体 */
 data class LauncherSettings(
     val background: BackgroundSettings = BackgroundSettings(),
@@ -91,7 +103,10 @@ data class LauncherSettings(
     val rotationEnabled: Boolean = true,          // 横画面に対応する（OS の自動回転に従う）
     val scheduleDays: Int = DEFAULT_SCHEDULE_DAYS,
     val appearance: Appearance = Appearance(),
-    val media: MediaSettings = MediaSettings()
+    val media: MediaSettings = MediaSettings(),
+    val highRefreshRate: Boolean = false,         // 画面を端末の最大リフレッシュレートで動かす（v0.13.0〜）
+    val animations: Boolean = true,               // パネルの開閉などのアニメーション（v0.13.0〜）
+    val sounds: UiSoundSettings = UiSoundSettings()
 ) {
     companion object {
         const val DEFAULT_SCHEDULE_DAYS = 7
@@ -129,6 +144,11 @@ class SettingsRepository(private val context: Context) {
     private val keyShowQueue = booleanPreferencesKey("media_show_queue")
     private val keyVisualizer = booleanPreferencesKey("media_visualizer")
     private val keyVisualizerMode = stringPreferencesKey("media_visualizer_mode")
+    private val keyHighRefresh = booleanPreferencesKey("high_refresh_rate")
+    private val keyAnimations = booleanPreferencesKey("animations")
+    private val keySoundsEnabled = booleanPreferencesKey("ui_sounds_enabled")
+    private val keySoundsVolume = floatPreferencesKey("ui_sounds_volume")
+    private val keySoundsCustom = stringPreferencesKey("ui_sounds_custom")
 
     /** 設定の変更を監視する Flow */
     val settings: Flow<LauncherSettings> = context.ihlDataStore.data.map { it.toSettings() }
@@ -166,7 +186,16 @@ class SettingsRepository(private val context: Context) {
             rotationEnabled = this[keyRotation] ?: true,
             scheduleDays = days,
             appearance = appearance,
-            media = media
+            media = media,
+            highRefreshRate = this[keyHighRefresh] ?: false,
+            animations = this[keyAnimations] ?: true,
+            sounds = UiSoundSettings(
+                enabled = this[keySoundsEnabled] ?: false,
+                volume = (this[keySoundsVolume] ?: 0.6f).coerceIn(0f, 1f),
+                custom = this[keySoundsCustom]?.let { raw ->
+                    runCatching { json.decodeFromString<Map<String, CustomSound>>(raw) }.getOrNull()
+                } ?: emptyMap()
+            )
         )
     }
 
@@ -240,6 +269,23 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setFavoritesCategoryTabs(enabled: Boolean) {
         context.ihlDataStore.edit { it[keyFavoritesTabs] = enabled }
+    }
+
+    suspend fun setHighRefreshRate(enabled: Boolean) {
+        context.ihlDataStore.edit { it[keyHighRefresh] = enabled }
+    }
+
+    suspend fun setAnimations(enabled: Boolean) {
+        context.ihlDataStore.edit { it[keyAnimations] = enabled }
+    }
+
+    suspend fun setSounds(s: UiSoundSettings) {
+        val raw = json.encodeToString(s.custom)
+        context.ihlDataStore.edit {
+            it[keySoundsEnabled] = s.enabled
+            it[keySoundsVolume] = s.volume.coerceIn(0f, 1f)
+            it[keySoundsCustom] = raw
+        }
     }
 
     suspend fun setFavoritesGrid(grid: Boolean) {

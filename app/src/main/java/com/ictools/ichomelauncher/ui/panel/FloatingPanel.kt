@@ -1,5 +1,8 @@
 package com.ictools.ichomelauncher.ui.panel
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +23,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,7 +32,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,8 +68,24 @@ fun FloatingPanel(
     onResize: (dwDp: Float, dhDp: Float) -> Unit,
     onDragEnd: () -> Unit,
     modifier: Modifier = Modifier,
+    appear: () -> Float = { 1f },   // 開閉のアニメーションの進み具合（0：閉じている〜1：開いている）
+    animations: Boolean = true,     // フォーカスの枠の色などをなめらかに変える
     content: @Composable () -> Unit
 ) {
+    // フォーカスが移ったら枠とタイトルの色をなめらかに変え、フォーカスした瞬間は枠を少し太くする（v0.13.0〜）
+    val colorSpec = tween<Color>(if (animations) 180 else 0)
+    val borderColor by animateColorAsState(if (focused) IhlColors.BorderFocused else IhlColors.Border, colorSpec, label = "panel-border")
+    val titleColor by animateColorAsState(if (focused) IhlColors.Accent else IhlColors.TextDim, colorSpec, label = "panel-title")
+    val borderWidth = remember { Animatable(1f) }
+    LaunchedEffect(focused, animations) {
+        if (focused && animations) {
+            borderWidth.snapTo(2.5f)
+            borderWidth.animateTo(1f, tween(320))
+        } else {
+            borderWidth.snapTo(1f)
+        }
+    }
+
     // pointerInput 内から常に最新のコールバックを呼ぶため
     val currentOnFocus by rememberUpdatedState(onFocus)
     val currentOnMove by rememberUpdatedState(onMove)
@@ -73,6 +95,15 @@ fun FloatingPanel(
     Column(
         modifier
             .offset { IntOffset(xDp.dp.roundToPx(), yDp.dp.roundToPx()) }
+            // 開くときは少し小さい・下からふわっと出て、閉じるときは逆に消える
+            .graphicsLayer {
+                val a = appear()
+                alpha = a
+                val s = 0.94f + 0.06f * a
+                scaleX = s
+                scaleY = s
+                translationY = (1f - a) * 10.dp.toPx()
+            }
             .size(widthDp.dp, heightDp.dp)
             // パネル内のどこを触ってもフォーカス（最前面）にする。イベントは消費しない
             .pointerInput(Unit) {
@@ -83,7 +114,7 @@ fun FloatingPanel(
             }
             .clip(PanelShape)
             .background(IhlColors.PanelBackground)
-            .border(1.dp, if (focused) IhlColors.BorderFocused else IhlColors.Border, PanelShape)
+            .border(borderWidth.value.dp, borderColor, PanelShape)
     ) {
         // ---- タイトルバー（ドラッグで移動。位置固定中は動かない） ----
         Row(
@@ -108,7 +139,7 @@ fun FloatingPanel(
                 Text(
                     text = title,
                     modifier = Modifier.weight(1f, fill = false),
-                    color = if (focused) IhlColors.Accent else IhlColors.TextDim,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

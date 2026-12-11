@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -43,6 +47,9 @@ import com.ictools.ichomelauncher.ui.html.HtmlPanel
 import com.ictools.ichomelauncher.ui.sound.SoundPanel
 import com.ictools.ichomelauncher.ui.help.HelpPanel
 import com.ictools.ichomelauncher.ui.favorites.FavoriteActions
+import com.ictools.ichomelauncher.ui.games.GamesActions
+import com.ictools.ichomelauncher.ui.games.GamesPanel
+import com.ictools.ichomelauncher.ui.games.GamesState
 import com.ictools.ichomelauncher.ui.favorites.FavoritesPanel
 import com.ictools.ichomelauncher.ui.history.HistoryActions
 import com.ictools.ichomelauncher.ui.history.HistoryData
@@ -120,35 +127,52 @@ fun LauncherScreen(vm: LauncherViewModel, onOpenHomeSettings: () -> Unit) {
         // キーボード表示中は、フォーカス中のパネルが隠れないよう表示位置だけ一時的に持ち上げる（保存はしない）
         val imeHeightDp = WindowInsets.ime.getBottom(density) / density.density
 
-        panels.filter { it.isOpen }.forEach { panel ->
+        val animations = settings.animations
+        // 閉じたパネルも消えるアニメーションの間は描くので、全パネルを回す（v0.13.0〜）
+        panels.forEach { panel ->
             key(panel.id) {
-                val displayY = if (panel.id == focusedId && imeHeightDp > 0f) {
-                    min(panel.yDp, max(0f, screenH - imeHeightDp - panel.heightDp))
-                } else {
-                    panel.yDp
+                val appear = remember { Animatable(if (panel.isOpen && !animations) 1f else 0f) }
+                LaunchedEffect(panel.isOpen, animations) {
+                    val target = if (panel.isOpen) 1f else 0f
+                    if (animations) {
+                        appear.animateTo(target, tween(if (panel.isOpen) 220 else 150, easing = FastOutSlowInEasing))
+                    } else {
+                        appear.snapTo(target)
+                    }
                 }
-                // メモのタイトルバーには1行目を出す
-                val memo = if (PanelIds.isMemo(panel.id)) memos[PanelIds.memoIdOf(panel.id)] else null
-                val title = if (memo != null && memo.headline.isNotEmpty()) "Memo: ${memo.headline}" else PanelIds.title(panel.id)
-                FloatingPanel(
-                    title = title,
-                    xDp = panel.xDp,
-                    yDp = displayY,
-                    widthDp = panel.widthDp,
-                    heightDp = panel.heightDp,
-                    focused = panel.id == focusedId,
-                    positionLocked = panel.positionLocked,
-                    sizeLocked = panel.sizeLocked,
-                    onToggleLockPosition = { vm.toggleLockPosition(panel.id) },
-                    onToggleLockSize = { vm.toggleLockSize(panel.id) },
-                    onFocus = { vm.focusPanel(panel.id) },
-                    onClose = { vm.closePanel(panel.id) },
-                    onMove = { dx, dy -> vm.movePanelBy(panel.id, dx, dy) },
-                    onResize = { dw, dh -> vm.resizePanelBy(panel.id, dw, dh) },
-                    onDragEnd = vm::onDragEnd,
-                    modifier = Modifier.zIndex(panel.zOrder.toFloat() + 1f)
-                ) {
-                    PanelContent(panel.id, memo, vm, onOpenHomeSettings)
+                // 毎フレームの値はレイヤーでだけ読み、描くかどうかだけをここで決める
+                val visible by remember { derivedStateOf { appear.value > 0f } }
+                if (panel.isOpen || visible) {
+                    val displayY = if (panel.id == focusedId && imeHeightDp > 0f) {
+                        min(panel.yDp, max(0f, screenH - imeHeightDp - panel.heightDp))
+                    } else {
+                        panel.yDp
+                    }
+                    // メモのタイトルバーには1行目を出す
+                    val memo = if (PanelIds.isMemo(panel.id)) memos[PanelIds.memoIdOf(panel.id)] else null
+                    val title = if (memo != null && memo.headline.isNotEmpty()) "Memo: ${memo.headline}" else PanelIds.title(panel.id)
+                    FloatingPanel(
+                        title = title,
+                        xDp = panel.xDp,
+                        yDp = displayY,
+                        widthDp = panel.widthDp,
+                        heightDp = panel.heightDp,
+                        focused = panel.id == focusedId,
+                        positionLocked = panel.positionLocked,
+                        sizeLocked = panel.sizeLocked,
+                        onToggleLockPosition = { vm.toggleLockPosition(panel.id) },
+                        onToggleLockSize = { vm.toggleLockSize(panel.id) },
+                        onFocus = { vm.focusPanel(panel.id) },
+                        onClose = { vm.closePanel(panel.id) },
+                        onMove = { dx, dy -> vm.movePanelBy(panel.id, dx, dy) },
+                        onResize = { dw, dh -> vm.resizePanelBy(panel.id, dw, dh) },
+                        onDragEnd = vm::onDragEnd,
+                        modifier = Modifier.zIndex(panel.zOrder.toFloat() + 1f),
+                        appear = { appear.value },
+                        animations = animations
+                    ) {
+                        PanelContent(panel.id, memo, vm, onOpenHomeSettings)
+                    }
                 }
             }
         }
@@ -217,10 +241,12 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
         PanelIds.SETTINGS -> {
             val settings by vm.settings.collectAsStateWithLifecycle()
             val blurAvailable by vm.blurAvailable.collectAsStateWithLifecycle()
+            val rates by vm.displayRates.collectAsStateWithLifecycle()
             SettingsPanel(
                 settings = settings,
                 blurAvailable = blurAvailable,
                 permissions = permissions,
+                rates = rates,
                 actions = SettingsActions(
                     setBlurEnabled = { vm.setBlurEnabled(it) },
                     setBlurRadius = { vm.setBlurRadius(it) },
@@ -245,7 +271,13 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     alignAllToGrid = vm::alignAllToGrid,
                     setRotationEnabled = { vm.setRotationEnabled(it) },
                     applyDashboard = vm::applyDashboard,
-                    setFavoritesCategoryTabs = { vm.setFavoritesCategoryTabs(it) }
+                    setFavoritesCategoryTabs = { vm.setFavoritesCategoryTabs(it) },
+                    setHighRefreshRate = { vm.setHighRefreshRate(it) },
+                    setAnimations = { vm.setAnimations(it) },
+                    setSounds = { vm.setSounds(it) },
+                    pickSound = vm::pickSound,
+                    resetSound = vm::resetSound,
+                    previewSound = { vm.previewSound(it) }
                 )
             )
         }
@@ -347,6 +379,24 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                 PanelIds.SPEED -> SpeedPanel(motion, permissions, motionActions)
                 else -> HeadingPanel(motion, permissions, motionActions)
             }
+        }
+
+        PanelIds.GAMES -> {
+            val games by vm.games.collectAsStateWithLifecycle()
+            val selected by vm.gamesSelected.collectAsStateWithLifecycle()
+            val connected by vm.controllerConnected.collectAsStateWithLifecycle()
+            val rates by vm.displayRates.collectAsStateWithLifecycle()
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            val gamesActions = remember(vm) {
+                GamesActions(
+                    loadSnapshot = vm::systemSnapshot,
+                    loadIcon = vm::loadIcon,
+                    launch = { vm.launchApp(it) },
+                    select = vm::selectGame,
+                    setColumns = vm::setGamesColumns
+                )
+            }
+            GamesPanel(GamesState(games, selected, connected, rates, settings.highRefreshRate), gamesActions)
         }
 
         PanelIds.HTML -> {

@@ -39,6 +39,10 @@ import com.ictools.ichomelauncher.data.CategoryRepository
 import com.ictools.ichomelauncher.data.FavoritesRepository
 import com.ictools.ichomelauncher.data.ActiveNotifications
 import com.ictools.ichomelauncher.data.AppShortcut
+import com.ictools.ichomelauncher.data.CustomSound
+import com.ictools.ichomelauncher.data.UiSoundEvent
+import com.ictools.ichomelauncher.data.UiSoundSettings
+import com.ictools.ichomelauncher.data.UiSounds
 import com.ictools.ichomelauncher.data.HtmlAddResult
 import com.ictools.ichomelauncher.data.HtmlEntry
 import com.ictools.ichomelauncher.data.HtmlLibrary
@@ -91,6 +95,15 @@ object PanelMetrics {
     const val MIN_HEIGHT = 120f        // 最小高さ
     const val MIN_VISIBLE = 48f        // タイトルバーが画面内に残る最小幅
 }
+
+/** 画面のリフレッシュレート（Hz）。0 は不明 */
+data class DisplayRates(val current: Float = 0f, val max: Float = 0f)
+
+/** ゲームパッドのボタン（十字キーと左スティックは UP/DOWN/LEFT/RIGHT にまとめる） */
+enum class PadButton { UP, DOWN, LEFT, RIGHT, A, B, X, Y, L1, R1, START, SELECT }
+
+/** ゲームパネルに出す種類 */
+private const val GAME_CATEGORY = "ゲーム"
 
 /** ランチャー全体の状態（パネル・設定・アプリ・メモ・履歴・メディア・予定・ターミナル）を管理する ViewModel */
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -500,7 +513,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             closed(PanelIds.COMPASS, min(w - 32f, 300f), min(360f, h * 0.6f), h * 0.1f, 15),
             closed(PanelIds.SPEED, min(w - 32f, 300f), min(400f, h * 0.65f), h * 0.1f, 16),
             closed(PanelIds.HEADING, min(w - 32f, 420f), 130f, h * 0.06f, 17),
-            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 18)
+            closed(PanelIds.GAMES, min(w - 32f, 360f), min(440f, h * 0.6f), h * 0.08f, 18),
+            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 19)
         ).map { clamp(it) }
     }
 
@@ -554,6 +568,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** パネルを開く（開いていれば最前面に出すだけ） */
     fun openPanel(id: String) {
         if (!loaded || _panels.value.none { it.id == id }) return
+        if (_panels.value.firstOrNull { it.id == id }?.isOpen == false) playSound(UiSoundEvent.OPEN)
         update(id) { clamp(it.copy(isOpen = true)) }
         bringToFront(id)
         persist()
@@ -581,6 +596,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         update(id) { it.copy(isOpen = false) }
         persist()
+        playSound(UiSoundEvent.CLOSE)
         return true
     }
 
@@ -781,6 +797,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.OPEN_COMPASS -> openPanel(PanelIds.COMPASS)
             GestureAction.OPEN_SPEED -> openPanel(PanelIds.SPEED)
             GestureAction.OPEN_HEADING -> openPanel(PanelIds.HEADING)
+            GestureAction.OPEN_GAMES -> openPanel(PanelIds.GAMES)
             GestureAction.LAYOUT_DASH -> applyDashboard()
             GestureAction.MEDIA_PLAY_PAUSE -> mediaRepository.playPause()
             GestureAction.MEDIA_NEXT -> mediaRepository.next()
@@ -832,6 +849,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun launchApp(app: AppEntry): Boolean {
         val ok = appRepository.launch(app)
         if (ok) {
+            playSound(UiSoundEvent.LAUNCH)
             val record = LaunchRecord(app.key, app.label, System.currentTimeMillis())
             // 同じアプリは最新の1件だけ残す
             _launchHistory.value = (listOf(record) + _launchHistory.value.filterNot { it.appKey == app.key })
@@ -1093,12 +1111,165 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun startActivitySafely(intent: Intent): Boolean =
         runCatching { app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 
+    // ---- 操作音（v0.13.0〜） ----
+
+    private val uiSounds = UiSounds(application, viewModelScope)
+
+    fun playSound(event: UiSoundEvent) = uiSounds.play(event)
+    fun previewSound(event: UiSoundEvent) = uiSounds.preview(event)
+    fun setSounds(s: UiSoundSettings) = viewModelScope.launch { settingsRepository.setSounds(s) }
+
+    /** 場面の音を自分で選んだファイルにする（再起動後も読めるよう URI の読み取り権限を保持する） */
+    fun pickSound(event: UiSoundEvent, uri: Uri) {
+        runCatching { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val name = UiSounds.displayName(app, uri)
+        val s = settings.value.sounds
+        setSounds(s.copy(custom = s.custom + (event.id to CustomSound(uri.toString(), name))))
+    }
+
+    /** 場面の音を内蔵の電子音に戻す */
+    fun resetSound(event: UiSoundEvent) {
+        val s = settings.value.sounds
+        val old = s.custom[event.id] ?: return
+        val rest = s.custom - event.id
+        // ほかの場面で同じファイルを使っていなければ権限を手放す
+        if (rest.values.none { it.uri == old.uri }) {
+            runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(old.uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        setSounds(s.copy(custom = rest))
+    }
+
+    // ---- 画面のリフレッシュレート・アニメーション（v0.13.0〜） ----
+
+    fun setHighRefreshRate(enabled: Boolean) = viewModelScope.launch { settingsRepository.setHighRefreshRate(enabled) }
+    fun setAnimations(enabled: Boolean) = viewModelScope.launch { settingsRepository.setAnimations(enabled) }
+
+    private val _displayRates = MutableStateFlow(DisplayRates())
+
+    /** 今のリフレッシュレートと、同じ解像度で選べる最大のリフレッシュレート（Activity から渡す） */
+    val displayRates: StateFlow<DisplayRates> = _displayRates.asStateFlow()
+
+    fun onDisplayRates(current: Float, max: Float) {
+        _displayRates.value = DisplayRates(current, max)
+    }
+
+    // ---- ゲームパネル（v0.13.0〜） ----
+
+    /** 種類が「ゲーム」のアプリ。最近起動した順、起動したことが無いものは名前順 */
+    val games: StateFlow<List<AppEntry>> = combine(apps, _categories, _launchHistory) { list, cats, history ->
+        val order = history.withIndex().associate { it.value.appKey to it.index }
+        list.filter { cats.of(it) == GAME_CATEGORY }
+            .sortedWith(compareBy<AppEntry>({ order[it.key] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _gamesSelected = MutableStateFlow(0)
+
+    /** ゲームパネルで選んでいるアプリの位置（コントローラー用） */
+    val gamesSelected: StateFlow<Int> = _gamesSelected.asStateFlow()
+    private var gamesColumns = 1
+
+    /** ゲームパネルの今の列数（上下の移動に使う） */
+    fun setGamesColumns(columns: Int) {
+        gamesColumns = columns.coerceAtLeast(1)
+    }
+
+    fun selectGame(index: Int) {
+        _gamesSelected.value = index.coerceIn(0, (games.value.size - 1).coerceAtLeast(0))
+    }
+
+    // ---- コントローラー（v0.13.0〜） ----
+
+    private val _controllerConnected = MutableStateFlow(false)
+
+    /** ゲームパッドがつながっているか（ゲームパネルに操作の案内を出す） */
+    val controllerConnected: StateFlow<Boolean> = _controllerConnected.asStateFlow()
+
+    fun setControllerConnected(connected: Boolean) {
+        _controllerConnected.value = connected
+    }
+
+    /**
+     * ゲームパッドのボタン。戻り値は処理したかどうか。
+     * L1/R1：開いているパネルを順に切り替え／十字キー・左スティック：ゲームパネルでは選ぶ、ほかのパネルは動かす／
+     * A：ゲームパネルで選んだゲームを起動／B：前面のパネルを閉じる／X：Apps／Y：Games／START：Terminal／SELECT：Settings
+     */
+    fun onController(button: PadButton): Boolean {
+        if (!loaded) return false
+        val focused = focusedId()
+        when (button) {
+            PadButton.L1, PadButton.R1 -> {
+                val open = _panels.value.filter { it.isOpen }
+                if (open.isEmpty()) return true
+                val i = open.indexOfFirst { it.id == focused }
+                val next = open[Math.floorMod(i + if (button == PadButton.R1) 1 else -1, open.size)]
+                bringToFront(next.id)
+                persist()
+                playSound(UiSoundEvent.SELECT)
+            }
+            PadButton.UP, PadButton.DOWN, PadButton.LEFT, PadButton.RIGHT -> {
+                if (focused == PanelIds.GAMES) moveGameSelection(button) else nudgePanel(focused, button)
+            }
+            PadButton.A -> if (focused == PanelIds.GAMES) {
+                games.value.getOrNull(_gamesSelected.value)?.let { launchApp(it) }
+            }
+            PadButton.B -> closeFocused()
+            PadButton.X -> openPanel(PanelIds.DRAWER)
+            PadButton.Y -> openPanel(PanelIds.GAMES)
+            PadButton.START -> openPanel(PanelIds.TERMINAL)
+            PadButton.SELECT -> openPanel(PanelIds.SETTINGS)
+        }
+        return true
+    }
+
+    private fun moveGameSelection(button: PadButton) {
+        val count = games.value.size
+        if (count == 0) return
+        val cur = _gamesSelected.value.coerceIn(0, count - 1)
+        val next = when (button) {
+            PadButton.LEFT -> cur - 1
+            PadButton.RIGHT -> cur + 1
+            PadButton.UP -> cur - gamesColumns
+            else -> cur + gamesColumns
+        }.coerceIn(0, count - 1)
+        if (next != cur) {
+            _gamesSelected.value = next
+            playSound(UiSoundEvent.SELECT)
+        }
+    }
+
+    /** 前面のパネルを十字キーで動かす（グリッド ON のときはグリッド 1 つ分、OFF のときは 24dp） */
+    private fun nudgePanel(id: String?, button: PadButton) {
+        if (id == null) return
+        val s = settings.value
+        val step = if (s.snapEnabled) s.gridSizeDp.toFloat() else 24f
+        val (dx, dy) = when (button) {
+            PadButton.LEFT -> -step to 0f
+            PadButton.RIGHT -> step to 0f
+            PadButton.UP -> 0f to -step
+            else -> 0f to step
+        }
+        update(id) { p ->
+            if (p.positionLocked) return@update p
+            val moved = p.copy(xDp = p.xDp + dx, yDp = p.yDp + dy)
+            clamp(if (s.snapEnabled) moved.copy(xDp = snap(moved.xDp), yDp = snap(moved.yDp)) else moved)
+        }
+        persist()
+    }
+
+    init {
+        // 操作音の設定が変わったら読み込み直す（差し替えた音だけ）
+        viewModelScope.launch {
+            settings.map { it.sounds }.distinctUntilChanged().collect { uiSounds.apply(it) }
+        }
+    }
+
     override fun onCleared() {
         appRepository.close()
         mediaRepository.stop()
         calendarRepository.stopObserving()
         networkMonitor.stop()
         torch.close()
+        uiSounds.release()
         super.onCleared()
     }
 }

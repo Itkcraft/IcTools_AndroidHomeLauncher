@@ -3,6 +3,11 @@ package com.ictools.ichomelauncher
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.hardware.display.DisplayManager
+import android.hardware.input.InputManager
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
@@ -26,6 +31,9 @@ import kotlinx.coroutines.launch
 import java.util.function.Consumer
 import kotlin.math.roundToInt
 
+/** スティックを倒したとみなす量 */
+private const val STICK_THRESHOLD = 0.5f
+
 /** ホーム Activity。壁紙の表示（テーマで透過）とウィンドウ背後のぼかし制御を行う */
 class MainActivity : ComponentActivity() {
 
@@ -33,6 +41,26 @@ class MainActivity : ComponentActivity() {
 
     // ぼかしの有効／無効（省電力モード等で変化する）を監視するリスナー
     private val blurListener = Consumer<Boolean> { enabled -> viewModel.setBlurAvailable(enabled) }
+
+    // 高リフレッシュレートの設定（v0.13.0〜）。ディスプレイの状態が変わったときにも当て直す
+    private var highRefresh = false
+
+    // ディスプレイのモード（リフレッシュレート）が変わったら表示用の値を更新する
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) = reportDisplayRates()
+    }
+
+    // ゲームパッドの抜き差しを監視する（v0.13.0〜）
+    private val inputListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = updateControllerConnected()
+        override fun onInputDeviceRemoved(deviceId: Int) = updateControllerConnected()
+        override fun onInputDeviceChanged(deviceId: Int) = updateControllerConnected()
+    }
+
+    // 左スティック・ハットスイッチの今の向き（同じ向きに倒し続けても 1 回だけ動かす）
+    private var stickDirection: PadButton? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // ステータスバー・ナビゲーションバーの裏まで描画し、バーは透過にする
@@ -70,12 +98,36 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // 高リフレッシュレート：ON なら同じ解像度で一番高いリフレッシュレートのモードを選ぶ
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.settings.map { it.highRefreshRate }.distinctUntilChanged().collect { enabled ->
+                    highRefresh = enabled
+                    applyRefreshRate()
+                }
+            }
+        }
+
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             IhlTheme(settings.appearance) {
                 LauncherScreen(viewModel, onOpenHomeSettings = ::openHomeSettings)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, null)
+        getSystemService(InputManager::class.java).registerInputDeviceListener(inputListener, null)
+        updateControllerConnected()
+        reportDisplayRates()
+    }
+
+    override fun onStop() {
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
+        getSystemService(InputManager::class.java).unregisterInputDeviceListener(inputListener)
+        super.onStop()
     }
 
     override fun onResume() {
@@ -98,6 +150,105 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // ホームボタンで再度呼ばれた場合：v0.1.0 では何もしない
+    }
+
+    // ---- 高リフレッシュレート（v0.13.0〜） ----
+
+    /**
+     * 今の解像度で選べるモードのうち一番高いリフレッシュレートを、このウィンドウの希望として OS に伝える。
+     * OFF なら希望を取り消して OS 任せに戻す。実際に切り替わるかは OS・端末の設定しだい
+     */
+    private fun applyRefreshRate() {
+        val d = runCatching { display }.getOrNull() ?: return
+        val current = d.mode
+        val best = d.supportedModes
+            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+            .maxByOrNull { it.refreshRate }
+        val lp = window.attributes
+        val wanted = if (highRefresh && best != null) best.modeId else 0
+        if (lp.preferredDisplayModeId != wanted) {
+            lp.preferredDisplayModeId = wanted
+            window.attributes = lp
+        }
+        reportDisplayRates()
+    }
+
+    private fun reportDisplayRates() {
+        val d = runCatching { display }.getOrNull() ?: return
+        val current = d.mode
+        val max = d.supportedModes
+            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+            .maxOfOrNull { it.refreshRate } ?: current.refreshRate
+        viewModel.onDisplayRates(d.refreshRate, max)
+    }
+
+    // ---- ゲームパッド（v0.13.0〜） ----
+
+    private fun isController(sources: Int): Boolean =
+        (sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+
+    private fun updateControllerConnected() {
+        val connected = InputDevice.getDeviceIds().any { id ->
+            val dev = InputDevice.getDevice(id) ?: return@any false
+            !dev.isVirtual && isController(dev.sources)
+        }
+        viewModel.setControllerConnected(connected)
+    }
+
+    /** ゲームパッドのボタン・十字キーをランチャーの操作にする。キーボードのキーはそのまま通す */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val fromPad = isController(event.source) || isController(event.device?.sources ?: 0)
+        if (fromPad) {
+            val button = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> PadButton.UP
+                KeyEvent.KEYCODE_DPAD_DOWN -> PadButton.DOWN
+                KeyEvent.KEYCODE_DPAD_LEFT -> PadButton.LEFT
+                KeyEvent.KEYCODE_DPAD_RIGHT -> PadButton.RIGHT
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> PadButton.A
+                KeyEvent.KEYCODE_BUTTON_B -> PadButton.B
+                KeyEvent.KEYCODE_BUTTON_X -> PadButton.X
+                KeyEvent.KEYCODE_BUTTON_Y -> PadButton.Y
+                KeyEvent.KEYCODE_BUTTON_L1 -> PadButton.L1
+                KeyEvent.KEYCODE_BUTTON_R1 -> PadButton.R1
+                KeyEvent.KEYCODE_BUTTON_START -> PadButton.START
+                KeyEvent.KEYCODE_BUTTON_SELECT -> PadButton.SELECT
+                else -> null
+            }
+            if (button != null) {
+                val direction = button == PadButton.UP || button == PadButton.DOWN ||
+                    button == PadButton.LEFT || button == PadButton.RIGHT
+                // 押しっぱなしの繰り返しは十字キーだけ受け付ける
+                if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || direction)) {
+                    viewModel.onController(button)
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** 左スティック・ハットスイッチ（十字キーを軸として送るゲームパッド向け） */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (isController(event.source) && event.action == MotionEvent.ACTION_MOVE) {
+            val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+            val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+            val x = if (hatX != 0f) hatX else event.getAxisValue(MotionEvent.AXIS_X)
+            val y = if (hatY != 0f) hatY else event.getAxisValue(MotionEvent.AXIS_Y)
+            val dir = when {
+                x <= -STICK_THRESHOLD && kotlin.math.abs(x) >= kotlin.math.abs(y) -> PadButton.LEFT
+                x >= STICK_THRESHOLD && kotlin.math.abs(x) >= kotlin.math.abs(y) -> PadButton.RIGHT
+                y <= -STICK_THRESHOLD -> PadButton.UP
+                y >= STICK_THRESHOLD -> PadButton.DOWN
+                else -> null
+            }
+            if (dir != stickDirection) {
+                stickDirection = dir
+                if (dir != null) viewModel.onController(dir)
+            }
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
     }
 
     /** ウィンドウ背後（＝壁紙）をぼかす。0 で無効 */
