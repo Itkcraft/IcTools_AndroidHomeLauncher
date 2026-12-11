@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
@@ -20,6 +23,7 @@ import com.ictools.ichomelauncher.ui.theme.IhlColors
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ictools.ichomelauncher.LauncherViewModel
@@ -78,6 +82,16 @@ fun LauncherScreen(vm: LauncherViewModel, onOpenHomeSettings: () -> Unit) {
         val screenW = maxWidth.value
         val screenH = maxHeight.value
         LaunchedEffect(screenW, screenH) { vm.onScreenSize(screenW, screenH) }
+
+        // ステータスバー・ナビゲーションバー・カメラ穴の幅（dp）。
+        // 横画面だとナビバーが左右に来るので、ダッシュボード配置でよけるために VM へ渡す（v0.11.1〜）
+        val layoutDirection = LocalLayoutDirection.current
+        val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        val insetL = bars.getLeft(density, layoutDirection) / density.density
+        val insetT = bars.getTop(density) / density.density
+        val insetR = bars.getRight(density, layoutDirection) / density.density
+        val insetB = bars.getBottom(density) / density.density
+        LaunchedEffect(insetL, insetT, insetR, insetB) { vm.onSystemInsets(insetL, insetT, insetR, insetB) }
 
         // ---- レイヤー1：スモーク ----
         Box(

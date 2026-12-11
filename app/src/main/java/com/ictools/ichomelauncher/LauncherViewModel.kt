@@ -162,6 +162,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var screenWidth = 0f
     private var screenHeight = 0f
 
+    // ステータスバー・ナビゲーションバー・カメラ穴の幅（dp、左・上・右・下）。ダッシュボード配置でよけるのに使う
+    private var insetLeft = 0f
+    private var insetTop = 0f
+    private var insetRight = 0f
+    private var insetBottom = 0f
+
     // 現在の向き（横画面なら true）と、向きごとの配置（切り替え用に保持）
     private var landscape = false
     private val layouts = mutableMapOf<Boolean, List<PanelState>?>()
@@ -312,6 +318,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         networkMonitor.refreshPermissions()
     }
 
+    /** システムバー等の幅（dp）の通知。横画面ではナビバーが左右どちらかに来る */
+    fun onSystemInsets(left: Float, top: Float, right: Float, bottom: Float) {
+        insetLeft = left
+        insetTop = top
+        insetRight = right
+        insetBottom = bottom
+    }
+
     /** 画面サイズ（dp）の通知。初回はここで保存データを読み込み、以降は画面内に収まるよう補正する */
     fun onScreenSize(widthDp: Float, heightDp: Float) {
         if (widthDp <= 0f || heightDp <= 0f) return
@@ -396,37 +410,42 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val h = screenHeight
         val m = 8f          // 画面の端との余白
         val gap = 6f        // パネル同士の間隔
-        val top = 28f       // ステータスバーの分
-        val bottom = h - 20f // ナビゲーションバーの分
+        // システムバーの分をよける（v0.11.1〜：横画面で右に来るナビバーのボタンがパネルに重なっていたため）。
+        // 幅が取れないとき（0 が来たとき）は以前の固定値を使う
+        val left = insetLeft + m   // 左端（ここからパネルを並べる）
+        val right = w - insetRight - m
+        val top = if (insetTop > 0f) insetTop + 4f else 28f
+        val bottom = h - (if (insetBottom > 0f) insetBottom + 4f else 20f)
         val areaH = bottom - top
         val rects: Map<String, FloatArray> = if (w > h) {
             // 横：3 列
-            val usable = w - m * 2 - gap * 2
-            val c1 = usable * 0.36f
-            val c2 = usable * 0.34f
+            val usable = right - left - gap * 2
+            // 右の列（コンパス）は文字盤と文字を横に並べるので広めにとる（v0.11.1〜：36/34/30 → 30/32/38）
+            val c1 = usable * 0.30f
+            val c2 = usable * 0.32f
             val c3 = usable - c1 - c2
-            val x2 = m + c1 + gap
+            val x2 = left + c1 + gap
             val x3 = x2 + c2 + gap
             val compassH = areaH * 0.62f
             mapOf(
-                PanelIds.TERMINAL to floatArrayOf(m, top, c1, areaH),
+                PanelIds.TERMINAL to floatArrayOf(left, top, c1, areaH),
                 PanelIds.SPEED to floatArrayOf(x2, top, c2, areaH),
                 PanelIds.COMPASS to floatArrayOf(x3, top, c3, compassH),
                 PanelIds.CLOCK to floatArrayOf(x3, top + compassH + gap, c3, areaH - compassH - gap)
             )
         } else {
             // 縦：時計／速度＋コンパス（横並び）／ターミナル
-            val usableW = w - m * 2
+            val usableW = right - left
             val clockH = 120f
             val rowY = top + clockH + gap
             val rowH = min(areaH * 0.34f, usableW / 2f + 80f)
             val half = (usableW - gap) / 2f
             val termY = rowY + rowH + gap
             mapOf(
-                PanelIds.CLOCK to floatArrayOf(m, top, usableW, clockH),
-                PanelIds.SPEED to floatArrayOf(m, rowY, half, rowH),
-                PanelIds.COMPASS to floatArrayOf(m + half + gap, rowY, half, rowH),
-                PanelIds.TERMINAL to floatArrayOf(m, termY, usableW, bottom - termY)
+                PanelIds.CLOCK to floatArrayOf(left, top, usableW, clockH),
+                PanelIds.SPEED to floatArrayOf(left, rowY, half, rowH),
+                PanelIds.COMPASS to floatArrayOf(left + half + gap, rowY, half, rowH),
+                PanelIds.TERMINAL to floatArrayOf(left, termY, usableW, bottom - termY)
             )
         }
         val order = listOf(PanelIds.CLOCK, PanelIds.COMPASS, PanelIds.SPEED, PanelIds.TERMINAL)

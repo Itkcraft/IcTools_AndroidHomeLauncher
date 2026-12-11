@@ -64,6 +64,22 @@ class MotionActions(
 /** 横長のパネルとして扱う縦横比（幅 ÷ 高さ） */
 private const val WIDE_RATIO = 1.15f
 
+/** 横並びのとき、右側の文字情報に最低限とる幅（dp）。これより狭いと文字が折り返して切れる */
+private const val SIDE_INFO_MIN_W = 140f
+
+/** 横並びのときの図の最小サイズ（dp）。これより小さくなるなら縦並びにする */
+private const val SIDE_DIAL_MIN = 110f
+
+/**
+ * 横並び（図を左・文字を右）にするときの図の大きさを返す。
+ * 右側の文字に [SIDE_INFO_MIN_W] を残せないとき（図が小さくなりすぎるとき）は null を返し、縦並びにする
+ */
+private fun sideDialSize(boxW: Float, boxH: Float): Float? {
+    if (boxW <= boxH * WIDE_RATIO) return null
+    val dial = min(boxH, boxW - SIDE_INFO_MIN_W - 10f)
+    return if (dial >= SIDE_DIAL_MIN) dial else null
+}
+
 // ================================================================
 // 共通：表示中だけセンサー・GPS を動かす
 // ================================================================
@@ -124,10 +140,11 @@ fun CompassPanel(state: MotionState, permissions: PermissionState, actions: Moti
         // 中の Row / Column から参照できるよう、パネル内の大きさを先に取り出しておく
         val boxW = maxWidth.value
         val boxH = maxHeight.value
-        val wide = boxW > boxH * WIDE_RATIO
-        if (wide) {
+        // 右側の文字に十分な幅がとれるときだけ横並び（v0.11.1〜：文字の折り返し・切れ対策）
+        val sideDial = sideDialSize(boxW, boxH)
+        if (sideDial != null) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                CompassDial(state.heading, Modifier.size(boxH.dp))
+                CompassDial(state.heading, Modifier.size(sideDial.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     CompassInfo(state, permissions, actions)
@@ -177,7 +194,7 @@ private fun CompassInfo(state: MotionState, permissions: PermissionState, action
 
 private fun sourceNote(source: HeadingSource): String = when (source) {
     HeadingSource.GPS -> "（進行方向）"
-    HeadingSource.MAG -> "（磁気センサー・真北に補正）"
+    HeadingSource.MAG -> "（真北に補正）"
     HeadingSource.NONE -> ""
 }
 
@@ -256,16 +273,17 @@ fun SpeedPanel(state: MotionState, permissions: PermissionState, actions: Motion
         // 中の Row / Column から参照できるよう、パネル内の大きさを先に取り出しておく
         val boxW = maxWidth.value
         val boxH = maxHeight.value
-        val wide = boxW > boxH * WIDE_RATIO
+        // 右側の文字に十分な幅がとれるときだけ横並び（v0.11.1〜）
+        val sideDial = sideDialSize(boxW, boxH)
         if (!gpsReady) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Text("SPEED", color = IhlColors.Accent)
                 Spacer(Modifier.height(6.dp))
                 GpsNotice(permissions, actions, compact = false)
             }
-        } else if (wide) {
+        } else if (sideDial != null) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                SpeedGauge(state, Modifier.size(min(boxH, boxW * 0.6f).dp))
+                SpeedGauge(state, Modifier.size(sideDial.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     SpeedStats(state, twoColumns = false, actions = actions)
