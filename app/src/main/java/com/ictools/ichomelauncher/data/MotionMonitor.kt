@@ -29,6 +29,9 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** 方位をどこから取ったか */
+/** 軌跡の 1 点（v0.14.0〜） */
+data class TrackPoint(val lat: Double, val lon: Double)
+
 /** スマホの置き方（磁気センサーで方位を出すときの基準の軸を決める） */
 enum class PhoneMount(val id: String, val label: String) {
     AUTO("auto", "自動（傾きから判断）"),
@@ -88,6 +91,10 @@ class MotionMonitor(context: Context) {
         /** 距離を数えるときに許す位置の誤差（m） */
         private const val TRIP_ACCURACY_M = 30f
 
+        /** 軌跡の点の間隔（m）と、持っておく点の数の上限 */
+        private const val TRACK_STEP_M = 10f
+        private const val TRACK_MAX_POINTS = 4000
+
         /** これより古い位置は「測位なし」として扱う（ミリ秒） */
         private const val FIX_TIMEOUT_MS = 5000L
     }
@@ -116,6 +123,11 @@ class MotionMonitor(context: Context) {
     private var hasSmooth = false
     private var declination = 0f
 
+    // ---- 軌跡（v0.14.0〜）：動いている間、一定の距離ごとに位置を記録（監視中のみ・保存しない） ----
+    private val _track = MutableStateFlow<List<TrackPoint>>(emptyList())
+    val track: StateFlow<List<TrackPoint>> = _track.asStateFlow()
+    private var lastTrackLocation: Location? = null
+
     /** スマホの置き方（設定から渡す） */
     @Volatile
     var mount: PhoneMount = PhoneMount.AUTO
@@ -138,6 +150,8 @@ class MotionMonitor(context: Context) {
     fun resetTrip() {
         _state.value = _state.value.copy(maxKmh = 0f, tripMeters = 0.0, movingMillis = 0L)
         lastLocation = null
+        _track.value = emptyList()
+        lastTrackLocation = null
     }
 
     /** 権限が後から許可されたときに監視をやり直す */
@@ -218,6 +232,17 @@ class MotionMonitor(context: Context) {
             movingMs += ((loc.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) / 1_000_000L).coerceIn(0L, 10_000L)
         }
         if (loc.accuracy <= TRIP_ACCURACY_M || prev == null) lastLocation = loc
+        // 軌跡：精度のよい位置を、前の点から TRACK_STEP_M 以上離れたら足す（止まっている間のふらつきは足さない）
+        if (loc.accuracy <= TRIP_ACCURACY_M && (moving || lastTrackLocation == null)) {
+            val lt = lastTrackLocation
+            if (lt == null || lt.distanceTo(loc) >= TRACK_STEP_M) {
+                var points = _track.value + TrackPoint(loc.latitude, loc.longitude)
+                // 多くなりすぎたら 1 つおきに間引く（全体の形は保つ）
+                if (points.size > TRACK_MAX_POINTS) points = points.filterIndexed { i, _ -> i % 2 == 0 || i == points.lastIndex }
+                _track.value = points
+                lastTrackLocation = loc
+            }
+        }
         lastFixElapsed = now
 
         val bearing = if (loc.hasBearing() && kmh >= GPS_HEADING_KMH) loc.bearing else null

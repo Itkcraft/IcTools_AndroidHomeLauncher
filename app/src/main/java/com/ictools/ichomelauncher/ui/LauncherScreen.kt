@@ -63,6 +63,7 @@ import com.ictools.ichomelauncher.ui.motion.CompassPanel
 import com.ictools.ichomelauncher.ui.motion.HeadingPanel
 import com.ictools.ichomelauncher.ui.motion.MotionActions
 import com.ictools.ichomelauncher.ui.motion.SpeedPanel
+import com.ictools.ichomelauncher.ui.motion.TrackPanel
 import com.ictools.ichomelauncher.ui.weather.WeatherActions
 import com.ictools.ichomelauncher.ui.weather.WeatherPanel
 import com.ictools.ichomelauncher.ui.network.NetworkActions
@@ -304,7 +305,8 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setBorderSweep = { vm.setBorderSweep(it) },
                     setMusicPulse = { vm.setMusicPulse(it) },
                     setPadTrail = { vm.setPadTrail(it) },
-                    setPhoneMount = { vm.setPhoneMount(it) }
+                    setPhoneMount = { vm.setPhoneMount(it) },
+                    setSpeedScale = { vm.setSpeedScale(it) }
                 )
             )
         }
@@ -412,7 +414,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
 
         PanelIds.PATTERN -> PatternPanel()
 
-        PanelIds.COMPASS, PanelIds.SPEED, PanelIds.HEADING -> {
+        PanelIds.COMPASS, PanelIds.SPEED, PanelIds.HEADING, PanelIds.TRACK -> {
             val motion by vm.motion.collectAsStateWithLifecycle()
             val motionActions = remember(vm) {
                 MotionActions(
@@ -426,7 +428,14 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             }
             when (id) {
                 PanelIds.COMPASS -> CompassPanel(motion, permissions, motionActions)
-                PanelIds.SPEED -> SpeedPanel(motion, permissions, motionActions)
+                PanelIds.SPEED -> {
+                    val settings by vm.settings.collectAsStateWithLifecycle()
+                    SpeedPanel(motion, permissions, motionActions, settings.speedScale.fixedMax)
+                }
+                PanelIds.TRACK -> {
+                    val track by vm.track.collectAsStateWithLifecycle()
+                    TrackPanel(motion, track, permissions, motionActions)
+                }
                 else -> HeadingPanel(motion, permissions, motionActions)
             }
         }

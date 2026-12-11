@@ -97,6 +97,18 @@ enum class UiSoundStream(val id: String, val label: String) {
     }
 }
 
+/** 速度メーターの目盛りの上限（v0.14.0〜） */
+enum class SpeedScale(val id: String, val label: String, val fixedMax: Int?) {
+    AUTO("auto", "自動（最高速度に合わせる）", null),
+    FIXED_120("120", "120 km/h で固定", 120),
+    FIXED_180("180", "180 km/h で固定", 180),
+    FIXED_240("240", "240 km/h で固定", 240);
+
+    companion object {
+        fun fromId(id: String?): SpeedScale = entries.firstOrNull { it.id == id } ?: AUTO
+    }
+}
+
 /** 操作音の設定（v0.13.0〜） */
 data class UiSoundSettings(
     val enabled: Boolean = false,                 // 操作音を鳴らす（既定は OFF）
@@ -125,6 +137,7 @@ data class LauncherSettings(
     val musicPulse: Boolean = true,               // 音楽に合わせてフォーカス中の枠が光る（v0.14.0〜、要マイク権限）
     val padTrail: Boolean = true,                 // Pad パネルで指の跡を光の線で残す（v0.14.0〜）
     val phoneMount: PhoneMount = PhoneMount.AUTO, // スマホの置き方（コンパスの基準。v0.14.0〜）
+    val speedScale: SpeedScale = SpeedScale.AUTO, // 速度メーターの目盛りの上限（v0.14.0〜）
     val sounds: UiSoundSettings = UiSoundSettings()
 ) {
     companion object {
@@ -169,6 +182,7 @@ class SettingsRepository(private val context: Context) {
     private val keyMusicPulse = booleanPreferencesKey("music_pulse")
     private val keyPadTrail = booleanPreferencesKey("pad_trail")
     private val keyPhoneMount = stringPreferencesKey("phone_mount")
+    private val keySpeedScale = stringPreferencesKey("speed_scale")
     private val keySoundsEnabled = booleanPreferencesKey("ui_sounds_enabled")
     private val keySoundsVolume = floatPreferencesKey("ui_sounds_volume")
     private val keySoundsCustom = stringPreferencesKey("ui_sounds_custom")
@@ -217,6 +231,7 @@ class SettingsRepository(private val context: Context) {
             musicPulse = this[keyMusicPulse] ?: true,
             padTrail = this[keyPadTrail] ?: true,
             phoneMount = PhoneMount.fromId(this[keyPhoneMount]),
+            speedScale = SpeedScale.fromId(this[keySpeedScale]),
             sounds = UiSoundSettings(
                 enabled = this[keySoundsEnabled] ?: false,
                 volume = (this[keySoundsVolume] ?: 0.6f).coerceIn(0f, 1f),
@@ -306,6 +321,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAnimations(enabled: Boolean) {
         context.ihlDataStore.edit { it[keyAnimations] = enabled }
+    }
+
+    suspend fun setSpeedScale(scale: SpeedScale) {
+        context.ihlDataStore.edit { it[keySpeedScale] = scale.id }
     }
 
     suspend fun setPhoneMount(mount: PhoneMount) {

@@ -86,7 +86,7 @@ private fun sideDialSize(boxW: Float, boxH: Float): Float? {
 
 /** パネルが画面に出ている（アプリが前面にある）間だけ監視する */
 @Composable
-private fun KeepMonitoring(actions: MotionActions, fineLocation: Boolean) {
+internal fun KeepMonitoring(actions: MotionActions, fineLocation: Boolean) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     val started = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
@@ -99,7 +99,7 @@ private fun KeepMonitoring(actions: MotionActions, fineLocation: Boolean) {
 
 /** GPS が使えないときの案内（許可していない／位置情報が OFF） */
 @Composable
-private fun GpsNotice(permissions: PermissionState, actions: MotionActions, compact: Boolean) {
+internal fun GpsNotice(permissions: PermissionState, actions: MotionActions, compact: Boolean) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         actions.onPermissionResult()
     }
@@ -266,7 +266,7 @@ private fun CompassDial(heading: Float?, modifier: Modifier) {
  * 横長なら左にメーター・右に数値、縦長なら上にメーター・下に数値を並べる。
  */
 @Composable
-fun SpeedPanel(state: MotionState, permissions: PermissionState, actions: MotionActions) {
+fun SpeedPanel(state: MotionState, permissions: PermissionState, actions: MotionActions, fixedMax: Int? = null) {
     KeepMonitoring(actions, permissions.fineLocation)
     val gpsReady = permissions.fineLocation && permissions.locationEnabled
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 8.dp, top = 6.dp, end = 8.dp, bottom = 20.dp)) {
@@ -283,7 +283,7 @@ fun SpeedPanel(state: MotionState, permissions: PermissionState, actions: Motion
             }
         } else if (sideDial != null) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                SpeedGauge(state, Modifier.size(sideDial.dp))
+                SpeedGauge(state, Modifier.size(sideDial.dp), fixedMax)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     SpeedStats(state, twoColumns = false, actions = actions)
@@ -291,7 +291,7 @@ fun SpeedPanel(state: MotionState, permissions: PermissionState, actions: Motion
             }
         } else {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                SpeedGauge(state, Modifier.size(min(boxW, boxH * 0.62f).dp))
+                SpeedGauge(state, Modifier.size(min(boxW, boxH * 0.62f).dp), fixedMax)
                 Column(Modifier.fillMaxWidth()) { SpeedStats(state, twoColumns = boxW >= 220f, actions = actions) }
             }
         }
@@ -325,16 +325,19 @@ private fun SpeedStats(state: MotionState, twoColumns: Boolean, actions: MotionA
     WireButton("trip reset", onClick = actions.resetTrip)
 }
 
-/** 速度の弧メーター（左下から右下まで 240°）。目盛りの上限は最高速度に合わせて 60/120/180/240 で切り替える */
+/**
+ * 速度の弧メーター（左下から右下まで 240°）。目盛りの上限は最高速度に合わせて 60/120/180/240 で切り替える。
+ * [fixedMax] があるときはその値で固定（v0.14.0〜。走り出しに目盛りが変わらないように）。
+ */
 @Composable
-private fun SpeedGauge(state: MotionState, modifier: Modifier) {
+private fun SpeedGauge(state: MotionState, modifier: Modifier, fixedMax: Int? = null) {
     val measurer = rememberTextMeasurer()
     val baseStyle = LocalTextStyle.current
     val wire = IhlColors.BorderFocused
     val line = IhlColors.Line
     val dim = IhlColors.TextDim
     val accent = IhlColors.Accent
-    val top = gaugeMax(maxOf(state.maxKmh, state.speedKmh))
+    val top = fixedMax ?: gaugeMax(maxOf(state.maxKmh, state.speedKmh))
     Canvas(modifier) {
         val stroke = (size.minDimension * 0.035f).coerceIn(3.dp.toPx(), 10.dp.toPx())
         val radius = size.minDimension / 2f - stroke

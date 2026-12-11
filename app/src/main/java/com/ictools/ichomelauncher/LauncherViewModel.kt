@@ -22,6 +22,8 @@ import com.ictools.ichomelauncher.data.MemoRepository
 import com.ictools.ichomelauncher.data.MotionMonitor
 import com.ictools.ichomelauncher.data.MotionState
 import com.ictools.ichomelauncher.data.PhoneMount
+import com.ictools.ichomelauncher.data.SpeedScale
+import com.ictools.ichomelauncher.data.TrackPoint
 import com.ictools.ichomelauncher.data.NotificationHistory
 import com.ictools.ichomelauncher.data.NotificationRecord
 import com.ictools.ichomelauncher.data.PanelIds
@@ -243,6 +245,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** 位置・速度・方位（コンパス・速度メーター） */
     val motion: StateFlow<MotionState> = motionMonitor.state
+    val track: StateFlow<List<TrackPoint>> = motionMonitor.track
 
     // ---- お気に入り ----
 
@@ -520,7 +523,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             closed(PanelIds.HEADING, min(w - 32f, 420f), 130f, h * 0.06f, 17),
             closed(PanelIds.GAMES, min(w - 32f, 360f), min(440f, h * 0.6f), h * 0.08f, 18),
             closed(PanelIds.WEATHER, min(w - 32f, 320f), min(360f, h * 0.55f), h * 0.1f, 19),
-            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 20)
+            closed(PanelIds.TRACK, min(w - 32f, 320f), min(320f, h * 0.5f), h * 0.12f, 20),
+            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 21)
         ).map { clamp(it) }
     }
 
@@ -805,6 +809,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.OPEN_HEADING -> openPanel(PanelIds.HEADING)
             GestureAction.OPEN_GAMES -> openPanel(PanelIds.GAMES)
             GestureAction.OPEN_WEATHER -> openPanel(PanelIds.WEATHER)
+            GestureAction.OPEN_TRACK -> openPanel(PanelIds.TRACK)
             GestureAction.LAYOUT_DASH -> applyDashboard()
             GestureAction.MEDIA_PLAY_PAUSE -> mediaRepository.playPause()
             GestureAction.MEDIA_NEXT -> mediaRepository.next()
@@ -1177,6 +1182,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setHighRefreshRate(enabled: Boolean) = viewModelScope.launch { settingsRepository.setHighRefreshRate(enabled) }
     fun setAnimations(enabled: Boolean) = viewModelScope.launch { settingsRepository.setAnimations(enabled) }
+    fun setSpeedScale(scale: SpeedScale) = viewModelScope.launch { settingsRepository.setSpeedScale(scale) }
     fun setPhoneMount(mount: PhoneMount) = viewModelScope.launch { settingsRepository.setPhoneMount(mount) }
     fun setBorderSweep(enabled: Boolean) = viewModelScope.launch { settingsRepository.setBorderSweep(enabled) }
     fun setMusicPulse(enabled: Boolean) = viewModelScope.launch { settingsRepository.setMusicPulse(enabled) }

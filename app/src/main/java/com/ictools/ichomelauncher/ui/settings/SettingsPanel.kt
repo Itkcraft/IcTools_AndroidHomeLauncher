@@ -52,6 +52,7 @@ import com.ictools.ichomelauncher.data.MediaSettings
 import com.ictools.ichomelauncher.data.PanelShapeType
 import com.ictools.ichomelauncher.data.PermissionState
 import com.ictools.ichomelauncher.data.PhoneMount
+import com.ictools.ichomelauncher.data.SpeedScale
 import com.ictools.ichomelauncher.data.VisualizerMode
 import com.ictools.ichomelauncher.ui.common.WireButton
 import com.ictools.ichomelauncher.gesture.GestureAction
@@ -99,7 +100,8 @@ class SettingsActions(
     val setBorderSweep: (Boolean) -> Unit,
     val setMusicPulse: (Boolean) -> Unit,
     val setPadTrail: (Boolean) -> Unit,
-    val setPhoneMount: (PhoneMount) -> Unit
+    val setPhoneMount: (PhoneMount) -> Unit,
+    val setSpeedScale: (SpeedScale) -> Unit
 )
 
 /** 設定パネルの中身：表示／操作／音／パネル／情報 のタブ（v0.14.0〜） */
@@ -374,8 +376,18 @@ private fun ColumnScope.PanelsTab(
         )
     }
 
-    // ---- コンパス（v0.14.0〜） ----
-    SectionHeader("コンパス")
+    // ---- 速度メーター・コンパス（v0.14.0〜） ----
+    SectionHeader("速度・コンパス")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("速度メーターの目盛り", Modifier.weight(1f))
+        OptionDropdown(
+            current = settings.speedScale.label,
+            options = SpeedScale.entries.map { it.label to it },
+            onSelect = actions.setSpeedScale
+        )
+    }
+    Text("自動：その回の最高速度に合わせて 60→120→180→240 と広がります。固定にすると走り出しに目盛りが変わりません（超えた分も数字は出ます）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+    Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("スマホの置き方", Modifier.weight(1f))
         OptionDropdown(
