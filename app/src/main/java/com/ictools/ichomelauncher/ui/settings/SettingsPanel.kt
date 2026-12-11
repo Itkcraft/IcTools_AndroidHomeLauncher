@@ -41,6 +41,7 @@ import com.ictools.ichomelauncher.DisplayRates
 import com.ictools.ichomelauncher.data.Appearance
 import com.ictools.ichomelauncher.data.UiSoundEvent
 import com.ictools.ichomelauncher.data.UiSoundSettings
+import com.ictools.ichomelauncher.data.UiSoundStream
 import com.ictools.ichomelauncher.data.AssistMethod
 import com.ictools.ichomelauncher.data.LauncherSettings
 import com.ictools.ichomelauncher.data.MediaSettings
@@ -314,6 +315,14 @@ private fun SoundSection(sounds: UiSoundSettings, actions: SettingsActions) {
         valueText = "${(sounds.volume * 100).roundToInt()}%",
         enabled = sounds.enabled,
         onChange = { actions.setSounds(sounds.copy(volume = it / 100f)) }
+    )
+    // どの音量で鳴らすか（v0.13.1〜）
+    Spacer(Modifier.height(6.dp))
+    Text("鳴らす音量")
+    OptionDropdown(
+        current = sounds.stream.label,
+        options = UiSoundStream.entries.map { it.label to it },
+        onSelect = { actions.setSounds(sounds.copy(stream = it)) }
     )
     // どの場面の音を選んでいるか（ファイルピッカーから戻ったときに使う）
     var picking by remember { mutableStateOf<UiSoundEvent?>(null) }

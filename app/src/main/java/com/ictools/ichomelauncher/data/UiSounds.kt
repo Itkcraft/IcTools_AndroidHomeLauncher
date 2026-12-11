@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -37,27 +38,39 @@ enum class UiSoundEvent(val id: String, val label: String) {
 class UiSounds(context: Context, private val scope: CoroutineScope) {
 
     private val appContext = context.applicationContext
-    private val pool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(4)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-        )
-        .build()
+
+    // 読み込みは 1 本ずつ順番に行う（設定が続けて変わっても入れ替えが混ざらないように）
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val loader = Dispatchers.IO.limitedParallelism(1)
+
+    // 鳴らす音量の種類ごとに SoundPool を作り直す（AudioAttributes は作るときにしか決められないため）
+    private var pool: SoundPool = createPool(UiSoundStream.MEDIA)
+    private var poolStream = UiSoundStream.MEDIA
 
     // 場面 → 読み込んだ音の ID
     private val loaded = mutableMapOf<UiSoundEvent, Int>()
     // 場面 → 今読み込んでいる音の出どころ（"builtin" か URI）。同じなら読み直さない
     private val sources = mutableMapOf<UiSoundEvent, String>()
 
-    private var settings = UiSoundSettings()
+    @Volatile private var settings = UiSoundSettings()
 
-    /** 設定が変わったら呼ぶ。差し替えた音だけ読み直す */
+    /** 設定が変わったら呼ぶ。音量の種類が変わったら全部、そうでなければ差し替えた音だけ読み直す */
     fun apply(newSettings: UiSoundSettings) {
         settings = newSettings
-        scope.launch(Dispatchers.IO) {
+        scope.launch(loader) {
+            if (newSettings.stream != poolStream) {
+                // 音量の種類が変わった：SoundPool を作り直して全部読み直す
+                val fresh = createPool(newSettings.stream)
+                val old = synchronized(loaded) {
+                    val o = pool
+                    pool = fresh
+                    poolStream = newSettings.stream
+                    loaded.clear()
+                    sources.clear()
+                    o
+                }
+                old.release()
+            }
             for (event in UiSoundEvent.entries) {
                 val custom = newSettings.custom[event.id]
                 val source = custom?.uri ?: BUILTIN
@@ -82,12 +95,35 @@ class UiSounds(context: Context, private val scope: CoroutineScope) {
     fun preview(event: UiSoundEvent) = playNow(event)
 
     private fun playNow(event: UiSoundEvent) {
-        val id = synchronized(loaded) { loaded[event] } ?: return
         val v = settings.volume.coerceIn(0f, 1f)
-        pool.play(id, v, v, 1, 0, 1f)
+        synchronized(loaded) {
+            val id = loaded[event] ?: return
+            pool.play(id, v, v, 1, 0, 1f)
+        }
     }
 
-    fun release() = pool.release()
+    fun release() = synchronized(loaded) { pool.release() }
+
+    /**
+     * SoundPool を作る。
+     * MEDIA：USAGE_GAME（メディア音量に従う。マナーモードでも鳴る）
+     * SYSTEM：USAGE_ASSISTANCE_SONIFICATION（システム音。マナーモードでは消える）
+     */
+    private fun createPool(stream: UiSoundStream): SoundPool {
+        val usage = when (stream) {
+            UiSoundStream.MEDIA -> AudioAttributes.USAGE_GAME
+            UiSoundStream.SYSTEM -> AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
+        }
+        return SoundPool.Builder()
+            .setMaxStreams(4)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(usage)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .build()
+    }
 
     private fun loadUri(uri: String): Int? = runCatching {
         appContext.contentResolver.openAssetFileDescriptor(Uri.parse(uri), "r")?.use { afd ->

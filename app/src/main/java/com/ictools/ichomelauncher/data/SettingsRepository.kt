@@ -83,10 +83,25 @@ enum class AssistMethod(val id: String, val label: String) {
 @Serializable
 data class CustomSound(val uri: String, val name: String)
 
+/**
+ * 操作音を鳴らす音の種類（v0.13.1〜）。
+ * MEDIA は動画・ゲームと同じメディア音量に従い、マナーモードでも鳴る。
+ * SYSTEM は端末のシステム音（タッチ音など）と同じ扱いで、マナーモードでは消える。
+ */
+enum class UiSoundStream(val id: String, val label: String) {
+    MEDIA("media", "メディア音量（マナーモードでも鳴る）"),
+    SYSTEM("system", "システム音（マナーモードでは鳴らない）");
+
+    companion object {
+        fun fromId(id: String?): UiSoundStream? = entries.firstOrNull { it.id == id }
+    }
+}
+
 /** 操作音の設定（v0.13.0〜） */
 data class UiSoundSettings(
     val enabled: Boolean = false,                 // 操作音を鳴らす（既定は OFF）
     val volume: Float = 0.6f,                     // 0〜1
+    val stream: UiSoundStream = UiSoundStream.MEDIA, // どの音量で鳴らすか（v0.13.1〜、既定はメディア）
     val custom: Map<String, CustomSound> = emptyMap() // UiSoundEvent.id → 自分で選んだ音
 )
 
@@ -149,6 +164,7 @@ class SettingsRepository(private val context: Context) {
     private val keySoundsEnabled = booleanPreferencesKey("ui_sounds_enabled")
     private val keySoundsVolume = floatPreferencesKey("ui_sounds_volume")
     private val keySoundsCustom = stringPreferencesKey("ui_sounds_custom")
+    private val keySoundsStream = stringPreferencesKey("ui_sounds_stream")
 
     /** 設定の変更を監視する Flow */
     val settings: Flow<LauncherSettings> = context.ihlDataStore.data.map { it.toSettings() }
@@ -192,6 +208,7 @@ class SettingsRepository(private val context: Context) {
             sounds = UiSoundSettings(
                 enabled = this[keySoundsEnabled] ?: false,
                 volume = (this[keySoundsVolume] ?: 0.6f).coerceIn(0f, 1f),
+                stream = UiSoundStream.fromId(this[keySoundsStream]) ?: UiSoundStream.MEDIA,
                 custom = this[keySoundsCustom]?.let { raw ->
                     runCatching { json.decodeFromString<Map<String, CustomSound>>(raw) }.getOrNull()
                 } ?: emptyMap()
@@ -285,6 +302,7 @@ class SettingsRepository(private val context: Context) {
             it[keySoundsEnabled] = s.enabled
             it[keySoundsVolume] = s.volume.coerceIn(0f, 1f)
             it[keySoundsCustom] = raw
+            it[keySoundsStream] = s.stream.id
         }
     }
 
