@@ -1,6 +1,18 @@
 package com.ictools.ichomelauncher.ui.drawer
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -79,12 +91,42 @@ fun DrawerPanel(
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
     actions: DrawerActions,
     // true なら Hidden パネル（隠したアプリの一覧。v0.18.0〜）として使う：NEW 欄なし、長押しで「隠すのをやめる」
-    hiddenMode: Boolean = false
+    hiddenMode: Boolean = false,
+    // 種類（ジャンル）のタブを出すか（v0.19.0〜。設定で切り替え）
+    showCategoryTabs: Boolean = false
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val filtered = remember(apps, query) {
+    val searching = query.isNotBlank()
+
+    // ---- 種類のタブ（v0.19.0〜）：すべて → 使われている種類（種類の一覧の順） ----
+    var selectedTab by rememberSaveable { mutableStateOf<String?>(null) }  // null は「すべて」
+    val present = remember(apps, categories) {
+        val inUse = apps.map { categories.of(it) }.toSet()
+        categories.all.filter { it in inUse } + inUse.filterNot { it in categories.all }
+    }
+    // 検索中はタブを使わず、全部のアプリから探す
+    val tabsEnabled = showCategoryTabs && !hiddenMode && !searching && present.size > 1
+    val tabs: List<String?> = remember(present) { listOf<String?>(null) + present }
+    val tab = selectedTab?.takeIf { tabsEnabled && it in present }
+    // 直前の切り替えの向き（アニメーションの向き用。+1 は次へ、-1 は前へ）
+    var direction by remember { mutableIntStateOf(1) }
+
+    fun move(step: Int) {
+        if (!tabsEnabled) return
+        // スワイプの検出は長く動き続けるため、その時点の選択を状態から読み直す
+        val current = selectedTab?.takeIf { it in present }
+        val i = tabs.indexOf(current).coerceAtLeast(0)
+        direction = step
+        selectedTab = tabs[(i + step + tabs.size) % tabs.size]
+    }
+
+    val filtered = remember(apps, query, tab, categories) {
         val q = normalizeForSearch(query.trim())
-        if (q.isEmpty()) apps else apps.filter { normalizeForSearch(it.label).contains(q) }
+        when {
+            q.isNotEmpty() -> apps.filter { normalizeForSearch(it.label).contains(q) }
+            tab != null -> apps.filter { categories.of(it) == tab }
+            else -> apps
+        }
     }
 
     Column(Modifier.fillMaxSize().padding(8.dp)) {
@@ -121,15 +163,70 @@ fun DrawerPanel(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(if (hiddenMode) "${filtered.size} hidden apps（長押しで戻す）" else "${filtered.size} apps", color = IhlColors.TextDim)
+        // ---- 件数　< 種類 > ----
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (hiddenMode) "${filtered.size} hidden apps（長押しで戻す）" else "${filtered.size} apps",
+                color = IhlColors.TextDim,
+                modifier = Modifier.weight(1f)
+            )
+            if (tabsEnabled) {
+                Text("<", color = IhlColors.Accent, modifier = Modifier.clickable { move(-1) }.padding(horizontal = 8.dp, vertical = 2.dp))
+                Text(
+                    tab ?: "すべて",
+                    color = IhlColors.Accent,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(min = 56.dp, max = 140.dp)
+                )
+                Text(">", color = IhlColors.Accent, modifier = Modifier.clickable { move(1) }.padding(horizontal = 8.dp, vertical = 2.dp))
+            }
+        }
         Spacer(Modifier.height(4.dp))
 
         // ---- アプリ一覧 ----
         val newKeys = remember(newApps) { newApps.map { it.key }.toSet() }
-        val showNew = !hiddenMode && query.isBlank() && newApps.isNotEmpty()
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            // 1 列あたり 200dp 以上とれるなら列を増やす（最大 4 列）
-            val columns = (maxWidth / 200.dp).toInt().coerceIn(1, 4)
+        val swipeThreshold = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
+        BoxWithConstraints(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                // 左右のスワイプで種類を切り替える（タップ・縦スクロール・長押しとは別に検出）
+                .pointerInput(tabsEnabled, tabs) {
+                    if (!tabsEnabled) return@pointerInput
+                    var total = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { total = 0f },
+                        onDragEnd = {
+                            when {
+                                total <= -swipeThreshold -> move(1)
+                                total >= swipeThreshold -> move(-1)
+                            }
+                        }
+                    ) { change, amount ->
+                        change.consume()
+                        total += amount
+                    }
+                }
+        ) {
+          // 1 列あたり 200dp 以上とれるなら列を増やす（最大 4 列）
+          val columns = (maxWidth / 200.dp).toInt().coerceIn(1, 4)
+          // 種類を切り替えたら横にスライドして入れ替える
+          AnimatedContent(
+            targetState = tab,
+            transitionSpec = {
+                val d = direction
+                (slideInHorizontally(tween(220)) { w -> w * d } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(tween(220)) { w -> -w * d } + fadeOut(tween(220)))
+            },
+            label = "drawer-tab"
+          ) { t ->
+            // 抜けていく側の一覧は、その種類で絞り直す
+            val list = if (t == tab) filtered else if (t == null) apps else apps.filter { categories.of(it) == t }
+            // 新しいアプリは「すべて」のときだけ（検索中・Hidden パネルでは出さない）
+            val showNew = !hiddenMode && !searching && t == null && newApps.isNotEmpty()
             if (columns == 1) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     // 新しいアプリ（検索中は出さない）
@@ -140,7 +237,7 @@ fun DrawerPanel(
                         }
                         item(key = "header-all") { SectionLabel("ALL") }
                     }
-                    items(filtered, key = { it.key }) { app ->
+                    items(list, key = { it.key }) { app ->
                         AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions, isHidden = hiddenMode)
                     }
                 }
@@ -153,14 +250,18 @@ fun DrawerPanel(
                         }
                         item(key = "header-all", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("ALL") }
                     }
-                    gridItems(filtered, key = { it.key }) { app ->
+                    gridItems(list, key = { it.key }) { app ->
                         AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions, isHidden = hiddenMode)
                     }
                 }
             }
+          }
         }
     }
 }
+
+/** 種類を切り替えるスワイプの距離 */
+private val SWIPE_THRESHOLD = 56.dp
 
 @Composable
 private fun SectionLabel(text: String) {

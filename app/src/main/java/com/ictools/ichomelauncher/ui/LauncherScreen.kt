@@ -250,6 +250,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             val favorites by vm.favoriteKeys.collectAsStateWithLifecycle()
             val newApps by vm.newApps.collectAsStateWithLifecycle()
             val categories by vm.categories.collectAsStateWithLifecycle()
+            val drawerSettings by vm.settings.collectAsStateWithLifecycle()
             DrawerPanel(
                 apps = apps,
                 newApps = newApps,
@@ -263,7 +264,8 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     uninstall = { vm.uninstall(it) },
                     openAppInfo = { vm.openAppInfo(it) },
                     setHidden = vm::setAppHidden
-                )
+                ),
+                showCategoryTabs = drawerSettings.drawerCategoryTabs
             )
         }
 
@@ -333,6 +335,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setRotationEnabled = { vm.setRotationEnabled(it) },
                     applyDashboard = vm::applyDashboard,
                     setFavoritesCategoryTabs = { vm.setFavoritesCategoryTabs(it) },
+                    setDrawerCategoryTabs = { vm.setDrawerCategoryTabs(it) },
                     setRefreshRate = { vm.setRefreshRate(it) },
                     setAnimations = { vm.setAnimations(it) },
                     setSounds = { vm.setSounds(it) },

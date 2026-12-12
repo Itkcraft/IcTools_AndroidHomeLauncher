@@ -94,6 +94,7 @@ class SettingsActions(
     val setRotationEnabled: (Boolean) -> Unit,
     val applyDashboard: () -> Unit,
     val setFavoritesCategoryTabs: (Boolean) -> Unit,
+    val setDrawerCategoryTabs: (Boolean) -> Unit = {},   // v0.19.0〜
     // v0.13.0〜
     val setRefreshRate: (RefreshRateMode) -> Unit,
     val setAnimations: (Boolean) -> Unit,
@@ -427,6 +428,12 @@ private fun ColumnScope.PanelsTab(
         ToggleButton(settings.favoritesCategoryTabs) { actions.setFavoritesCategoryTabs(it) }
     }
     Text("お気に入りでアプリを長押し →「グループに入れる」で専用のグループを作れます。グループが 1 つもないときはアプリの種類で分けます（種類は Apps パネルで長押し →「種類を変更」）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Apps のタブ", Modifier.weight(1f))
+        ToggleButton(settings.drawerCategoryTabs) { actions.setDrawerCategoryTabs(it) }
+    }
+    Text("Apps パネルをアプリの種類（ゲーム・SNS など）で分けます。< > か左右のスワイプで切り替え。検索中は全部から探します", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("スケジュールの表示日数", Modifier.weight(1f))

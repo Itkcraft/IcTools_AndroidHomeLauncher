@@ -4,7 +4,7 @@
 
 - ホーム画面上の表示名：**IHL**
 - パッケージ名：`com.ictools.ichomelauncher`
-- バージョン：**v0.18.0**（ベータ版）
+- バージョン：**v0.19.0**（ベータ版）
 - 作者：IcTools
 - 対応 OS：Android 12（API 31）以降／縦・横画面（端末の自動回転に従う。設定で縦固定にもできる）
 
@@ -13,7 +13,7 @@
 ## 機能
 
 - OS の壁紙をそのまま表示し、ウィンドウ背後のぼかし（端末が対応している場合）とスモーク（暗さ）を重ねる
-- フローティングパネル（Terminal / Apps / Settings / Media / Schedule / History / Memo / Clock / Calendar / Status / Network / Favorites / Pad / Sound / Help / Pattern / Web / Compass / Speed / Heading / Games / Weather / Track）
+- フローティングパネル（Terminal / Apps / Settings / Media / Schedule / History / Memo / Clock / Calendar / Status / Network / Favorites / Pad / Sound / Help / Pattern / Web / Compass / Speed / Heading / Games / Weather / Track / Video / Hidden）
   - タイトルバーのドラッグで移動、右下の三角ハンドルでリサイズ（最小 160×120dp）
   - タッチしたパネルが最前面になる
   - タイトルバーの `⋮` から位置・サイズを固定できる（固定中のパネルは閉じられない）
@@ -39,7 +39,7 @@
   - お気に入り専用のグループ：長押しメニュー →「グループに入れる」で作成・名前の変更。グループが 1 つでもあるとタブはグループ単位になる（グループなしのアプリは「その他」）
   - 未読の通知の数をアイコンの右上に表示（要「通知へのアクセス」）
   - 長押ししてそのまま離すとメニュー：アプリのショートカット（最大 4 つ。IHL を既定のホームアプリにしているときだけ）、お気に入りから外す、アプリ情報
-- アプリの種類分け：アプリの申告カテゴリから自動で分類、Apps パネルの長押しで変更・自分で種類を作成
+- アプリの種類分け：アプリの申告カテゴリから自動で分類、Apps パネルの長押しで変更・自分で種類を作成。Apps・お気に入りは種類のタブ（< > かスワイプ）で切り替えられる
 - 音量・明るさパネル：音量4種類と明るさ・自動調整
 - Web パネル：登録したサイトをパネルの中で開く（地図・交通情報など）。URL の入力、共有の「IHL で開く」、`web <URL>` でも開ける。位置情報はサイトごとに聞く
 - 画面プリセット：パネルの配置に名前を付けて保存・呼び出し（設定 → パネル、`preset`、ジェスチャー）

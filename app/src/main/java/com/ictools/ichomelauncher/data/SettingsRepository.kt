@@ -135,6 +135,7 @@ data class LauncherSettings(
     val padGestures: Map<GestureType, GestureAction> = GestureType.defaultPadMapping(),
     val favoritesGrid: Boolean = true,
     val favoritesCategoryTabs: Boolean = true,    // お気に入りパネルに種類のタブを出す
+    val drawerCategoryTabs: Boolean = true,       // Apps パネルに種類のタブを出す（v0.19.0〜）
     val assistMethod: AssistMethod = AssistMethod.AUTO,
     val snapEnabled: Boolean = false,             // グリッド（スナップ）モード
     val gridSizeDp: Int = DEFAULT_GRID_SIZE,      // グリッドの間隔（dp）
@@ -194,6 +195,7 @@ class SettingsRepository(private val context: Context) {
     private val keyPadGestures = stringPreferencesKey("pad_gesture_map")
     private val keyFavoritesGrid = booleanPreferencesKey("favorites_grid")
     private val keyFavoritesTabs = booleanPreferencesKey("favorites_category_tabs")
+    private val keyDrawerTabs = booleanPreferencesKey("drawer_category_tabs")
     private val keyAssistMethod = stringPreferencesKey("assist_method")
     private val keySnap = booleanPreferencesKey("snap_enabled")
     private val keyGridSize = intPreferencesKey("grid_size_dp")
@@ -252,6 +254,7 @@ class SettingsRepository(private val context: Context) {
             padGestures = decodeGestures(this[keyPadGestures], GestureType.defaultPadMapping()),
             favoritesGrid = this[keyFavoritesGrid] ?: true,
             favoritesCategoryTabs = this[keyFavoritesTabs] ?: true,
+            drawerCategoryTabs = this[keyDrawerTabs] ?: true,
             assistMethod = AssistMethod.fromId(this[keyAssistMethod]) ?: AssistMethod.AUTO,
             snapEnabled = this[keySnap] ?: false,
             gridSizeDp = this[keyGridSize]?.takeIf { it in LauncherSettings.GRID_SIZE_OPTIONS } ?: LauncherSettings.DEFAULT_GRID_SIZE,
@@ -351,6 +354,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setFavoritesCategoryTabs(enabled: Boolean) {
         context.ihlDataStore.edit { it[keyFavoritesTabs] = enabled }
+    }
+
+    /** Apps パネルの種類のタブ（v0.19.0〜） */
+    suspend fun setDrawerCategoryTabs(enabled: Boolean) {
+        context.ihlDataStore.edit { it[keyDrawerTabs] = enabled }
     }
 
     suspend fun setRefreshRate(mode: RefreshRateMode) {

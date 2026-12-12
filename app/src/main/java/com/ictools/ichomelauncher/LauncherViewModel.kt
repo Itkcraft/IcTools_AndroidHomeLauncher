@@ -1271,6 +1271,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // ---- アプリの種類 ----
 
     fun setFavoritesCategoryTabs(enabled: Boolean) = viewModelScope.launch { settingsRepository.setFavoritesCategoryTabs(enabled) }
+    fun setDrawerCategoryTabs(enabled: Boolean) = viewModelScope.launch { settingsRepository.setDrawerCategoryTabs(enabled) }
 
     /**
      * アプリの種類を設定する。null なら自動に戻す。
