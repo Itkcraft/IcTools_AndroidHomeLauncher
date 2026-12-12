@@ -488,7 +488,8 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                 VideoActions(
                     play = vm::playVideo,
                     openExternally = vm::openVideoExternally,
-                    clearRecent = vm::clearRecentVideos
+                    clearRecent = vm::clearRecentVideos,
+                    consumed = vm::consumeVideoRequest
                 )
             }
             VideoPanel(request, recent, videoActions)
@@ -505,6 +506,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setLastUrl = vm::setWebLastUrl,
                     allowLocation = vm::allowWebLocation,
                     clearLocation = vm::clearWebLocation,
+                    consumeRequest = vm::consumeWebRequest,
                     openExternal = vm::openExternal
                 )
             }

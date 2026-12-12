@@ -73,7 +73,9 @@ class WebActions(
     val setLastUrl: (String) -> Unit,
     val allowLocation: (String) -> Unit,
     val clearLocation: () -> Unit,
-    val openExternal: (Uri) -> Boolean
+    val openExternal: (Uri) -> Boolean,
+    /** 依頼を開いたら呼ぶ（パネルを開き直したときに開き直さない） */
+    val consumeRequest: (Long) -> Unit = {}
 )
 
 /**
@@ -103,6 +105,7 @@ fun WebPanel(library: WebLibrary, request: LauncherViewModel.WebRequest?, action
         val r = request ?: return@LaunchedEffect
         showList = false
         view.loadUrl(r.url)
+        actions.consumeRequest(r.seq)
     }
     // 最初に開いたとき：依頼が無ければ前に見ていたページか、登録の 1 件目を開く
     LaunchedEffect(webView) {

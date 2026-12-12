@@ -66,7 +66,9 @@ class VideoActions(
     /** URL や共有の文字列を流す。読めなければ false */
     val play: (String) -> Boolean,
     val openExternally: (VideoRef) -> Unit,
-    val clearRecent: () -> Unit
+    val clearRecent: () -> Unit,
+    /** 依頼を流したら呼ぶ（パネルを開き直したときに勝手に流さない。v0.18.0〜） */
+    val consumed: (Long) -> Unit = {}
 )
 
 /**
@@ -141,7 +143,7 @@ fun VideoPanel(
                     "YouTube アプリの「共有」→「IHL で開く」か、URL を入れて ▶。\nターミナルの video <URL> でも流せます",
                     color = IhlColors.TextDim, fontSize = 11.sp, lineHeight = 15.sp
                 )
-                else -> PlayerArea(request, onError = { message = it })
+                else -> PlayerArea(request, onError = { message = it }, onConsumed = actions.consumed)
             }
         }
     }
@@ -194,7 +196,7 @@ private fun RecentList(recent: List<RecentVideo>, onPick: (RecentVideo) -> Unit,
 
 /** プレーヤーの領域。200×200 に満たないときはプレーヤーを出さない */
 @Composable
-private fun PlayerArea(request: LauncherViewModel.VideoRequest, onError: (String) -> Unit) {
+private fun PlayerArea(request: LauncherViewModel.VideoRequest, onError: (String) -> Unit, onConsumed: (Long) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val boxW = maxWidth
         val boxH = maxHeight
@@ -206,7 +208,7 @@ private fun PlayerArea(request: LauncherViewModel.VideoRequest, onError: (String
                 )
             }
         } else {
-            YouTubePlayer(request, onError)
+            YouTubePlayer(request, onError, onConsumed)
         }
     }
 }
@@ -219,7 +221,7 @@ private class PlayerBridge(private val onError: (Int) -> Unit) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun YouTubePlayer(request: LauncherViewModel.VideoRequest, onError: (String) -> Unit) {
+private fun YouTubePlayer(request: LauncherViewModel.VideoRequest, onError: (String) -> Unit, onConsumed: (Long) -> Unit) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     val started = rememberIsStarted()
     val errorCallback by rememberUpdatedState(onError)
@@ -237,6 +239,7 @@ private fun YouTubePlayer(request: LauncherViewModel.VideoRequest, onError: (Str
         val view = webView ?: return@LaunchedEffect
         val r = request.ref
         view.evaluateJavascript("ihlLoad('${r.id}', ${r.startSec}, ${request.play});", null)
+        onConsumed(request.seq)
     }
     // IHL が裏に回ったら一時停止（戻っても勝手には再開しない）
     LaunchedEffect(started, webView) {

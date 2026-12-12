@@ -1136,6 +1136,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { saveMutex.withLock { presetRepository.save(list) } }
     }
 
+    /**
+     * 動画パネルが依頼を流した。パネルを開き直したときに勝手に流れないよう、
+     * 頭出しだけの依頼に変える（seq はそのまま。同じ依頼をもう一度読み込ませない）
+     */
+    fun consumeVideoRequest(seq: Long) {
+        val r = _videoRequest.value ?: return
+        if (r.seq == seq && r.play) _videoRequest.value = r.copy(play = false)
+    }
+
     fun clearRecentVideos() {
         _recentVideos.value = emptyList()
         viewModelScope.launch { videoRepository.saveRecent(emptyList()) }
@@ -1287,6 +1296,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _webRequest.value = WebRequest(url, ++webSeq)
         openPanel(PanelIds.HTML)
         return true
+    }
+
+    /** Web パネルが依頼を開いた。パネルを開き直したときに同じ URL を開き直さないよう消す */
+    fun consumeWebRequest(seq: Long) {
+        if (_webRequest.value?.seq == seq) _webRequest.value = null
     }
 
     /** サイトを登録する。失敗したら理由を返す（成功なら null） */

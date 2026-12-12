@@ -4,7 +4,7 @@
 
 - ホーム画面上の表示名：**IHL**
 - パッケージ名：`com.ictools.ichomelauncher`
-- バージョン：**v0.17.0**（ベータ版）
+- バージョン：**v0.18.0**（ベータ版）
 - 作者：IcTools
 - 対応 OS：Android 12（API 31）以降／縦・横画面（端末の自動回転に従う。設定で縦固定にもできる）
 
@@ -13,7 +13,7 @@
 ## 機能
 
 - OS の壁紙をそのまま表示し、ウィンドウ背後のぼかし（端末が対応している場合）とスモーク（暗さ）を重ねる
-- フローティングパネル（Terminal / Apps / Settings / Media / Schedule / History / Memo / Clock / Calendar / Status / Network / Favorites / Pad / Sound / Help / Pattern / HTML / Compass / Speed / Heading / Games / Weather / Track）
+- フローティングパネル（Terminal / Apps / Settings / Media / Schedule / History / Memo / Clock / Calendar / Status / Network / Favorites / Pad / Sound / Help / Pattern / Web / Compass / Speed / Heading / Games / Weather / Track）
   - タイトルバーのドラッグで移動、右下の三角ハンドルでリサイズ（最小 160×120dp）
   - タッチしたパネルが最前面になる
   - タイトルバーの `⋮` から位置・サイズを固定できる（固定中のパネルは閉じられない）
@@ -41,7 +41,9 @@
   - 長押ししてそのまま離すとメニュー：アプリのショートカット（最大 4 つ。IHL を既定のホームアプリにしているときだけ）、お気に入りから外す、アプリ情報
 - アプリの種類分け：アプリの申告カテゴリから自動で分類、Apps パネルの長押しで変更・自分で種類を作成
 - 音量・明るさパネル：音量4種類と明るさ・自動調整
-- HTML ビューア：ファイルピッカーで追加した HTML を表示（JavaScript・localStorage・WebAudio・振動が使える。1 ファイルにまとめた HTML 向け。一覧は再起動後も残る）
+- Web パネル：登録したサイトをパネルの中で開く（地図・交通情報など）。URL の入力、共有の「IHL で開く」、`web <URL>` でも開ける。位置情報はサイトごとに聞く
+- 画面プリセット：パネルの配置に名前を付けて保存・呼び出し（設定 → パネル、`preset`、ジェスチャー）
+- アプリを隠す：Apps の長押しから。隠したアプリは Apps の一番下から戻せる
 - コンパスパネル：方位の文字盤・16 方位・緯度経度・高度。止まっているときは磁気センサー（真北に補正）、動いているときは GPS の進行方向を使う
   - スマホをスタンドに縦でも横でも立てて置けば、背面（カメラ側）が向いている方角を出す。設定「スマホの置き方」で 自動／立てて置く／寝かせて置く を選べる
 - 速度メーターパネル：GPS の速度を弧のメーターと数字で表示。最高・平均速度、距離、動いていた時間、高度、精度、衛星数
@@ -64,7 +66,7 @@
 - パターンパネル：パターン認証のような点をなぞって線をつなぐ手遊び（3×3〜5×5）
 - ヘルプパネル：コマンドをカテゴリと検索で探し、タップでターミナルに入力
 - タッチパッドパネル：パネル内のスワイプ・タップに好きなアクションを割り当てられる操作スペース
-- 動画パネル（Video）：YouTube の動画をパネルの中で流す（公式の埋め込みプレーヤー）。YouTube アプリの「共有」→「IHL で再生」、URL の入力、`video <URL>` で開く。IHL が裏に回ると一時停止
+- 動画パネル（Video）：YouTube の動画をパネルの中で流す（公式の埋め込みプレーヤー）。YouTube アプリの「共有」→「IHL で開く」、URL の入力、`video <URL>` で開く。IHL が裏に回ると一時停止
 - ドロワー：新しくインストールしたアプリを先頭に表示、長押しメニューからアプリ情報・アンインストール
 - ターミナルの入力補完（グレーのゴーストテキスト、→ ボタンか Tab で確定）とファイル操作
 - 見た目のカスタマイズ（ワイヤー色・パネル背景・パネルの形）
@@ -102,7 +104,8 @@
 | `bright` / `bright 60` / `bright auto` | 画面の明るさ |
 | `sound` / `?` | 音量・明るさパネル／ヘルプパネルを開く |
 | `pattern` | パターンパネルを開く |
-| `html` | HTML ビューアを開く |
+| `web [URL]` / `html` | Web パネルを開く。URL を付けるとパネルで開く |
+| `preset [名前]` | 画面プリセットの一覧／呼び出し。`preset save <名前>` で保存、`preset rm <名前>` で削除 |
 | `video [URL]` / `yt [URL]` | 動画パネルを開く。YouTube の URL を付けるとパネルで流す |
 | `compass` | コンパスパネルを開く |
 | `speed` / `spd` | 速度メーターパネルを開く |
@@ -145,7 +148,7 @@
 | `pinch_in` | 画面全体 | `none` |
 | `pinch_out` | 画面全体 | `close_focused` |
 
-選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_video` / `open_compass` / `open_speed` / `open_heading` / `open_games` / `open_weather` / `open_track` / `layout_dash` / `new_memo` / `close_focused` / `close_all`
+選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_video` / `open_compass` / `open_speed` / `open_heading` / `open_games` / `open_weather` / `open_track` / `layout_dash` / `layout_next_preset` / `new_memo` / `close_focused` / `close_all`
 
 - 画面端のシステムジェスチャー領域（ホーム・戻る）で始まったスワイプは無視します
 - Pad パネルでは、背景とは別に tap / swipe（上下左右）/ double_tap / long_press の割り当てを設定できます（設定パネルの「タッチパッド」）
@@ -194,6 +197,7 @@ Apache License 2.0 の全文は `app/src/main/assets/licenses/APACHE-2.0.txt` �
 
 ### データの出典
 
+- Web パネル：表示するサイトの内容は各サイトのものです
 - 動画：YouTube の埋め込みプレーヤー（IFrame Player API）を使います。利用は YouTube API サービス利用規約に従います
 - 天気：[Open-Meteo.com](https://open-meteo.com/)（データは CC BY 4.0）。API キー不要・非商用は無料。天気パネルとアプリの設定（情報）に出典を表示しています
 
