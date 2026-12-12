@@ -39,6 +39,11 @@ import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
 import com.ictools.ichomelauncher.data.CarMode
 import com.ictools.ichomelauncher.data.CarModeRepository
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import com.ictools.ichomelauncher.data.PlacedWidget
+import com.ictools.ichomelauncher.data.WidgetChoice
+import com.ictools.ichomelauncher.data.WidgetRepository
 import com.ictools.ichomelauncher.data.BackupRepository
 import com.ictools.ichomelauncher.data.DriveRecord
 import com.ictools.ichomelauncher.data.DriveRecorder
@@ -507,6 +512,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             loadStarted = true
             viewModelScope.launch {
                 _memos.value = memoRepository.load().associateBy { it.id }
+                _widgets.value = widgetRepository.load()
                 layouts[false] = panelRepository.load(landscape = false)
                 layouts[true] = panelRepository.load(landscape = true)
                 // 読み込み中に回転していても、最新の画面サイズで向きを決める
@@ -675,15 +681,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             closed(PanelIds.VIDEO, min(w - 32f, 400f), min(300f, h * 0.6f), h * 0.1f, 21),
             closed(PanelIds.HIDDEN, min(w - 32f, 320f), min(400f, h * 0.6f), h * 0.12f, 22),
             closed(PanelIds.DRIVES, min(w - 32f, 340f), min(380f, h * 0.6f), h * 0.12f, 23),
-            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 24)
+            closed(PanelIds.WIDGETS, min(w - 32f, 340f), min(420f, h * 0.65f), h * 0.1f, 24),
+            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 25)
         ).map { clamp(it) }
     }
 
     /** 保存データに欠けている単一パネルを初期配置で補い、未知のIDやメモが消えたパネルは捨てる */
     private fun mergeWithDefaults(saved: List<PanelState>): List<PanelState> {
         val defaults = defaultLayout()
+        val widgetIds = _widgets.value.map { it.appWidgetId }.toSet()
         val known = saved.filter {
-            it.id in PanelIds.SINGLETONS || (PanelIds.isMemo(it.id) && _memos.value.containsKey(PanelIds.memoIdOf(it.id)))
+            it.id in PanelIds.SINGLETONS ||
+                (PanelIds.isMemo(it.id) && _memos.value.containsKey(PanelIds.memoIdOf(it.id))) ||
+                (PanelIds.isWidget(it.id) && PanelIds.widgetIdOf(it.id) in widgetIds)
         }.distinctBy { it.id }
         val missing = defaults.filter { d -> known.none { it.id == d.id } }
             .map { it.copy(isOpen = false, zOrder = Int.MIN_VALUE) }
@@ -692,7 +702,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             .map { PanelIds.memoPanelId(it) }
             .filter { id -> known.none { it.id == id } }
             .mapIndexed { i, id -> memoPanelAt(id, i).copy(isOpen = false, zOrder = Int.MIN_VALUE) }
-        return known + missing + missingMemos
+        // ウィジェットも同じ（もう一方の向きで置いたものは閉じた状態で用意）
+        val missingWidgets = _widgets.value
+            .map { PanelIds.widgetPanelId(it.appWidgetId) }
+            .filter { id -> known.none { it.id == id } }
+            .mapIndexed { i, id -> widgetPanelAt(id, i).copy(isOpen = false, zOrder = Int.MIN_VALUE) }
+        return known + missing + missingMemos + missingWidgets
     }
 
     /** 6.1 の制限（最小サイズ・タイトルバーが最低 48dp は画面内）に収まるよう補正する */
@@ -848,7 +863,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val memoPanels = _panels.value.filter { PanelIds.isMemo(it.id) }.mapIndexed { i, p ->
             memoPanelAt(p.id, i).copy(isOpen = false, zOrder = -1)
         }
-        _panels.value = normalizeZ(defaultLayout() + memoPanels)
+        val widgetPanels = _panels.value.filter { PanelIds.isWidget(it.id) }.mapIndexed { i, p ->
+            widgetPanelAt(p.id, i).copy(isOpen = false, zOrder = -1)
+        }
+        _panels.value = normalizeZ(defaultLayout() + memoPanels + widgetPanels)
         persist()
     }
 
@@ -922,6 +940,129 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         memoSaveJob = viewModelScope.launch { memoRepository.save(_memos.value.values.toList()) }
     }
 
+    // ---- ウィジェット（v0.20.0〜） ----
+
+    val widgetRepository = WidgetRepository(application)
+    private val _widgets = MutableStateFlow<List<PlacedWidget>>(emptyList())
+    val widgets: StateFlow<List<PlacedWidget>> = _widgets.asStateFlow()
+
+    /** 追加の途中（許可・設定画面の結果待ち）のウィジェット */
+    private var pendingWidget: Pair<Int, WidgetChoice>? = null
+
+    fun widgetChoices(): List<WidgetChoice> = widgetRepository.choices()
+
+    /** ウィジェットパネルの初期配置（少しずつずらして重ねる） */
+    private fun widgetPanelAt(panelId: String, index: Int): PanelState {
+        val width = min(screenWidth - 32f, 300f)
+        val offset = (index % 6) * 18f
+        return clamp(
+            PanelState(
+                id = panelId,
+                xDp = (screenWidth - width) / 2f + 30f + offset,
+                yDp = screenHeight * 0.16f + offset,
+                widthDp = width,
+                heightDp = 200f,
+                isOpen = true,
+                zOrder = -1
+            )
+        )
+    }
+
+    /**
+     * ウィジェットを追加し始める。戻り値は次にすること：
+     * Added = そのまま置けた / NeedBind = 許可画面を出す（Intent 付き）/ NeedConfigure = 設定画面を出す / Failed = 失敗
+     */
+    sealed class WidgetStep {
+        object Added : WidgetStep()
+        data class NeedBind(val intent: Intent) : WidgetStep()
+        data class NeedConfigure(val appWidgetId: Int) : WidgetStep()
+        data class Failed(val message: String) : WidgetStep()
+    }
+
+    fun beginAddWidget(choice: WidgetChoice): WidgetStep {
+        if (!loaded) return WidgetStep.Failed("not ready")
+        if (_widgets.value.size >= WidgetRepository.MAX_WIDGETS) return WidgetStep.Failed("これ以上置けません（${WidgetRepository.MAX_WIDGETS} 個まで）")
+        cancelPendingWidget()
+        val id = runCatching { widgetRepository.host.allocateAppWidgetId() }.getOrElse { return WidgetStep.Failed("ウィジェットを用意できませんでした") }
+        pendingWidget = id to choice
+        val bound = runCatching {
+            widgetRepository.manager.bindAppWidgetIdIfAllowed(id, choice.info.profile, choice.info.provider, null)
+        }.getOrDefault(false)
+        if (!bound) {
+            val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, choice.info.provider)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, choice.info.profile)
+            }
+            return WidgetStep.NeedBind(intent)
+        }
+        return afterBind()
+    }
+
+    /** 許可画面から戻ったとき */
+    fun onWidgetBindResult(ok: Boolean): WidgetStep {
+        if (pendingWidget == null) return WidgetStep.Failed("")
+        if (!ok) {
+            cancelPendingWidget()
+            return WidgetStep.Failed("許可されなかったので追加をやめました")
+        }
+        return afterBind()
+    }
+
+    private fun afterBind(): WidgetStep {
+        val (id, choice) = pendingWidget ?: return WidgetStep.Failed("")
+        // 設定画面があるウィジェットは、先に設定してもらう（設定を省けるものはとばす）
+        val info = widgetRepository.info(id) ?: choice.info
+        val optional = (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0
+        if (info.configure != null && !optional) return WidgetStep.NeedConfigure(id)
+        finishAddWidget()
+        return WidgetStep.Added
+    }
+
+    /** 設定画面から戻ったとき（ok = 設定が終わった） */
+    fun onWidgetConfigureResult(ok: Boolean) {
+        if (pendingWidget == null) return
+        if (ok) finishAddWidget() else {
+            cancelPendingWidget()
+            showToast("widget: cancelled")
+        }
+    }
+
+    /** 置き終わり：一覧に足してパネルを開く */
+    fun finishAddWidget() {
+        val (id, choice) = pendingWidget ?: return
+        pendingWidget = null
+        val placed = PlacedWidget(id, choice.info.provider.flattenToString(), choice.label)
+        _widgets.value = _widgets.value + placed
+        viewModelScope.launch { widgetRepository.save(_widgets.value) }
+        val panelId = PanelIds.widgetPanelId(id)
+        val count = _panels.value.count { PanelIds.isWidget(it.id) }
+        _panels.value = _panels.value + widgetPanelAt(panelId, count)
+        bringToFront(panelId)
+        persist()
+    }
+
+    private fun cancelPendingWidget() {
+        val (id, _) = pendingWidget ?: return
+        pendingWidget = null
+        runCatching { widgetRepository.host.deleteAppWidgetId(id) }
+    }
+
+    /** 置いたウィジェットを消す（パネルも取り除く） */
+    fun deleteWidget(appWidgetId: Int) {
+        runCatching { widgetRepository.host.deleteAppWidgetId(appWidgetId) }
+        _widgets.value = _widgets.value.filterNot { it.appWidgetId == appWidgetId }
+        viewModelScope.launch { widgetRepository.save(_widgets.value) }
+        _panels.value = normalizeZ(_panels.value.filterNot { it.id == PanelIds.widgetPanelId(appWidgetId) })
+        persist()
+    }
+
+    fun openWidget(appWidgetId: Int) = openPanel(PanelIds.widgetPanelId(appWidgetId))
+
+    /** 画面に出ている間だけウィジェットの更新を受け取る（MainActivity の onStart / onStop から） */
+    fun startWidgets() = widgetRepository.startListening()
+    fun stopWidgets() = widgetRepository.stopListening()
+
     // ---- ジェスチャー ----
 
     /** ジェスチャー検出時に、割り当てられたアクションを実行する */
@@ -964,6 +1105,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.OPEN_VIDEO -> openPanel(PanelIds.VIDEO)
             GestureAction.OPEN_HIDDEN -> openPanel(PanelIds.HIDDEN)
             GestureAction.OPEN_DRIVES -> openPanel(PanelIds.DRIVES)
+            GestureAction.OPEN_WIDGETS -> openPanel(PanelIds.WIDGETS)
             GestureAction.LAYOUT_DASH -> applyDashboard()
             GestureAction.LAYOUT_NEXT_PRESET -> showToast(applyNextPreset())
             GestureAction.MEDIA_PLAY_PAUSE -> mediaRepository.playPause()

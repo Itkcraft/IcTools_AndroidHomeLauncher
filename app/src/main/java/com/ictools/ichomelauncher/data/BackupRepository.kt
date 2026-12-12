@@ -136,7 +136,7 @@ class BackupRepository(private val context: Context) {
         private const val APP_ID = "IcHomeLauncher"
         private const val FORMAT = 1
 
-        /** 端末ごとに違うので書き出さない・読み込みで上書きしない値（ウィジェットの番号） */
-        val DEVICE_ONLY_KEYS = setOf("widgets")
+        /** 端末ごとに違うので書き出さない・読み込みで上書きしない値（ウィジェットの番号、車モードで残した元の配置） */
+        val DEVICE_ONLY_KEYS = setOf("widgets", "car_snapshot")
     }
 }

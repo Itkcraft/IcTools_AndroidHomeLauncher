@@ -33,16 +33,23 @@ object PanelIds {
     const val VIDEO = "video"       // 動画パネル（YouTube の埋め込みプレーヤー、v0.17.0〜）
     const val HIDDEN = "hidden"     // 隠したアプリのパネル（v0.18.0〜）
     const val DRIVES = "drives"     // ドライブ記録（v0.20.0〜）
+    const val WIDGETS = "widgets"   // ウィジェットの追加・管理（v0.20.0〜）
 
     /** メモパネルのID接頭辞 */
     const val MEMO_PREFIX = "memo:"
 
     /** 1 つずつしか開かないパネル */
-    val SINGLETONS = listOf(TERMINAL, DRAWER, SETTINGS, MEDIA, SCHEDULE, HISTORY, CLOCK, CALENDAR, STATUS, NETWORK, FAVORITES, PAD, SOUND, HELP, PATTERN, HTML, COMPASS, SPEED, HEADING, GAMES, WEATHER, TRACK, VIDEO, HIDDEN, DRIVES)
+    val SINGLETONS = listOf(TERMINAL, DRAWER, SETTINGS, MEDIA, SCHEDULE, HISTORY, CLOCK, CALENDAR, STATUS, NETWORK, FAVORITES, PAD, SOUND, HELP, PATTERN, HTML, COMPASS, SPEED, HEADING, GAMES, WEATHER, TRACK, VIDEO, HIDDEN, DRIVES, WIDGETS)
 
     fun isMemo(id: String): Boolean = id.startsWith(MEMO_PREFIX)
     fun memoPanelId(memoId: String): String = MEMO_PREFIX + memoId
     fun memoIdOf(panelId: String): String = panelId.removePrefix(MEMO_PREFIX)
+
+    // ウィジェットのパネル（1 個ずつ別のパネル、v0.20.0〜）
+    const val WIDGET_PREFIX = "widget:"
+    fun isWidget(id: String): Boolean = id.startsWith(WIDGET_PREFIX)
+    fun widgetPanelId(appWidgetId: Int): String = WIDGET_PREFIX + appWidgetId
+    fun widgetIdOf(panelId: String): Int? = panelId.removePrefix(WIDGET_PREFIX).toIntOrNull()
 
     /** タイトルバーに表示するパネル名（メモは呼び出し側で内容から付ける） */
     fun title(id: String): String = when (id) {
@@ -71,7 +78,12 @@ object PanelIds {
         VIDEO -> "Video"
         HIDDEN -> "Hidden"
         DRIVES -> "Drives"
-        else -> if (isMemo(id)) "Memo" else id
+        WIDGETS -> "Widgets"
+        else -> when {
+            isMemo(id) -> "Memo"
+            isWidget(id) -> "Widget"
+            else -> id
+        }
     }
 }
 

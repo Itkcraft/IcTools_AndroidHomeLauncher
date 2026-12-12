@@ -100,7 +100,7 @@ class TerminalSession(
             "memo", "memos", "clock", "calendar", "status", "network", "net", "favorites", "favs", "fav", "pad",
             "uninstall", "info", "new",
             "camera", "assist", "light", "ls", "cd", "pwd", "cp", "mv", "mkdir", "rm", "find",
-            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "heading", "hdg", "games", "game", "weather", "wx", "track", "trip", "dash", "eco", "video", "yt", "preset", "web", "hidden", "drives", "?",
+            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "heading", "hdg", "games", "game", "weather", "wx", "track", "trip", "dash", "eco", "video", "yt", "preset", "web", "hidden", "drives", "widgets", "?",
             "clear", "close", "exit", "version"
         )
 
@@ -204,6 +204,7 @@ class TerminalSession(
                 "video", "yt" -> { host.openPanel(PanelIds.VIDEO); return }
                 "hidden" -> { host.openPanel(PanelIds.HIDDEN); return }
                 "drives" -> { host.openPanel(PanelIds.DRIVES); return }
+                "widgets" -> { host.openPanel(PanelIds.WIDGETS); return }
                 "trip" -> { print("usage: trip reset"); return }
                 "eco" -> { print(host.powerSaveStatus()); return }
                 "dash" -> { host.applyDashboard(); print("dashboard layout"); return }

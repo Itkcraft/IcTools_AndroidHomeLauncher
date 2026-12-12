@@ -65,6 +65,7 @@ object CommandHelp {
                 e("eco [on|off|auto on|auto off]", "省電力モード。引数なしで今の状態。auto はバッテリーセーバーと連動", "eco", insert = "eco "),
                 e("dash", "ダッシュボード配置（ターミナル・速度・コンパス・時計を並べる）", "dash"),
                 e("hidden", "Hidden パネル（隠したアプリ。長押しで「隠すのをやめる」）", "hidden"),
+                e("widgets", "Widgets パネル（ほかのアプリのウィジェットを追加・管理）", "widgets"),
                 e("drives", "Drives パネル（ドライブ記録。GPS パネルを出している間に自動で記録）", "drives"),
                 e("preset [名前]", "画面プリセット。名前で呼び出し、引数なしで一覧", "preset", insert = "preset "),
                 e("preset save <名前>", "今のパネル配置をプリセットとして保存（同じ名前は上書き）", "preset", insert = "preset save "),

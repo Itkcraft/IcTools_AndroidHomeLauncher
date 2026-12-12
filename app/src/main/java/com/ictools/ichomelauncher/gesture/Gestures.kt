@@ -70,6 +70,7 @@ enum class GestureAction(val id: String, val label: String) {
     OPEN_VIDEO("open_video", "open video"),
     OPEN_HIDDEN("open_hidden", "open hidden apps"),
     OPEN_DRIVES("open_drives", "open drives"),
+    OPEN_WIDGETS("open_widgets", "open widgets"),
     LAYOUT_DASH("layout_dash", "dashboard layout"),
     LAYOUT_NEXT_PRESET("layout_next_preset", "next preset"),
     MEDIA_PLAY_PAUSE("media_play_pause", "media play/pause"),

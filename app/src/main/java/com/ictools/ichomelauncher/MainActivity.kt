@@ -126,9 +126,11 @@ class MainActivity : ComponentActivity() {
         getSystemService(InputManager::class.java).registerInputDeviceListener(inputListener, null)
         updateControllerConnected()
         reportDisplayRates()
+        viewModel.startWidgets()
     }
 
     override fun onStop() {
+        viewModel.stopWidgets()
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         getSystemService(InputManager::class.java).unregisterInputDeviceListener(inputListener)
         super.onStop()

@@ -63,6 +63,8 @@ import com.ictools.ichomelauncher.ui.media.MediaPanel
 import com.ictools.ichomelauncher.ui.media.MediaPanelState
 import com.ictools.ichomelauncher.ui.memo.MemoPanel
 import com.ictools.ichomelauncher.ui.motion.CompassPanel
+import com.ictools.ichomelauncher.ui.widgets.WidgetPanel
+import com.ictools.ichomelauncher.ui.widgets.WidgetsPanel
 import com.ictools.ichomelauncher.ui.motion.DriveActions
 import com.ictools.ichomelauncher.ui.motion.DrivesPanel
 import com.ictools.ichomelauncher.ui.motion.HeadingPanel
@@ -94,6 +96,7 @@ fun LauncherScreen(vm: LauncherViewModel, onOpenHomeSettings: () -> Unit) {
     val panels by vm.panels.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val memos by vm.memos.collectAsStateWithLifecycle()
+    val placedWidgets by vm.widgets.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
 
@@ -177,7 +180,13 @@ fun LauncherScreen(vm: LauncherViewModel, onOpenHomeSettings: () -> Unit) {
                     }
                     // メモのタイトルバーには1行目を出す
                     val memo = if (PanelIds.isMemo(panel.id)) memos[PanelIds.memoIdOf(panel.id)] else null
-                    val title = if (memo != null && memo.headline.isNotEmpty()) "Memo: ${memo.headline}" else PanelIds.title(panel.id)
+                    // ウィジェットのタイトルバーには名前を出す
+                    val widgetLabel = if (PanelIds.isWidget(panel.id)) placedWidgets.firstOrNull { PanelIds.widgetPanelId(it.appWidgetId) == panel.id }?.label else null
+                    val title = when {
+                        memo != null && memo.headline.isNotEmpty() -> "Memo: ${memo.headline}"
+                        widgetLabel != null -> "Widget: $widgetLabel"
+                        else -> PanelIds.title(panel.id)
+                    }
                     FloatingPanel(
                         title = title,
                         xDp = panel.xDp,
@@ -634,12 +643,21 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             )
         }
 
+        PanelIds.WIDGETS -> {
+            // ウィジェットの追加・管理（v0.20.0〜）
+            val widgets by vm.widgets.collectAsStateWithLifecycle()
+            WidgetsPanel(vm, widgets)
+        }
+
         else -> if (memo != null) {
             MemoPanel(
                 memo = memo,
                 onEdit = { vm.editMemo(memo.id, it) },
                 onDelete = { vm.deleteMemo(memo.id) }
             )
+        } else if (PanelIds.isWidget(id)) {
+            // ウィジェット 1 個（v0.20.0〜）
+            PanelIds.widgetIdOf(id)?.let { wid -> WidgetPanel(vm, wid, onDelete = { vm.deleteWidget(wid) }) }
         }
     }
 }
