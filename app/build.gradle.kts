@@ -24,8 +24,8 @@ android {
         applicationId = "com.ictools.ichomelauncher"
         minSdk = 31
         targetSdk = 36
-        versionCode = 28
-        versionName = "0.19.0"
+        versionCode = 29
+        versionName = "0.20.0"
     }
 
     signingConfigs {

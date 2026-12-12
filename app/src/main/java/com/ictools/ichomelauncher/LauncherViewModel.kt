@@ -1484,6 +1484,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setPowerSaveAuto(enabled: Boolean) = viewModelScope.launch { settingsRepository.setPowerSaveAuto(enabled) }
     fun setAnimations(enabled: Boolean) = viewModelScope.launch { settingsRepository.setAnimations(enabled) }
     fun setSpeedScale(scale: SpeedScale) = viewModelScope.launch { settingsRepository.setSpeedScale(scale) }
+    fun setSpeedShowStats(show: Boolean) = viewModelScope.launch { settingsRepository.setSpeedShowStats(show) }
     fun setPhoneMount(mount: PhoneMount) = viewModelScope.launch { settingsRepository.setPhoneMount(mount) }
     fun setBorderSweep(enabled: Boolean) = viewModelScope.launch { settingsRepository.setBorderSweep(enabled) }
     fun setMusicPulse(enabled: Boolean) = viewModelScope.launch { settingsRepository.setMusicPulse(enabled) }

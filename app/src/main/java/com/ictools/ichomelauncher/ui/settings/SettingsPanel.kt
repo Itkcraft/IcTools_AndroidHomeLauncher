@@ -108,6 +108,7 @@ class SettingsActions(
     val setPadTrail: (Boolean) -> Unit,
     val setPhoneMount: (PhoneMount) -> Unit,
     val setSpeedScale: (SpeedScale) -> Unit,
+    val setSpeedShowStats: (Boolean) -> Unit = {},   // v0.20.0〜
     // v0.14.1〜
     val setPowerSave: (Boolean) -> Unit = {},
     val setPowerSaveAuto: (Boolean) -> Unit = {}
@@ -457,6 +458,12 @@ private fun ColumnScope.PanelsTab(
     Text("自動：その回の最高速度に合わせて 60→120→180→240 と広がります。固定にすると走り出しに目盛りが変わりません（超えた分も数字は出ます）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("速度メーターの数値一覧", Modifier.weight(1f))
+        ToggleButton(settings.speedShowStats) { actions.setSpeedShowStats(it) }
+    }
+    Text("OFF にするとメーターだけを大きく出します。メーターをタップしても切り替えられます（長押しで trip reset）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("スマホの置き方", Modifier.weight(1f))
         OptionDropdown(
             current = settings.phoneMount.label,
@@ -635,12 +642,16 @@ private fun LabeledSlider(
     )
 }
 
-/** 見た目のカスタマイズ：ワイヤー色・パネル背景・形 */
+/** 見た目のカスタマイズ：ワイヤー色・強調色・パネル背景・形 */
 @Composable
 private fun AppearanceSection(a: Appearance, onChange: (Appearance) -> Unit) {
     // ワイヤーの色
     Text("ワイヤーの色")
     ColorPicker(a.wireColor, WIRE_PRESETS) { onChange(a.copy(wireColor = it)) }
+    // 強調色（v0.20.0〜）：パネルのタイトル・数字・< > などの色
+    Spacer(Modifier.height(8.dp))
+    Text("強調色（タイトル・数字・ボタン）")
+    ColorPicker(a.accentColor, WIRE_PRESETS) { onChange(a.copy(accentColor = it)) }
     // パネル背景
     Spacer(Modifier.height(8.dp))
     Text("パネル背景の色")

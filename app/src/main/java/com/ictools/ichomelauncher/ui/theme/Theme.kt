@@ -46,12 +46,15 @@ object IhlColors {
     val Line: Color get() = wire.copy(alpha = wire.alpha * 0.33f)       // 区切り線
     val Text = Color(0xFFE6E6E6)                                         // 本文
     val TextDim = Color(0xFF9A9A9A)                                      // 補足・プレースホルダ
-    val Accent = Color.White
+    /** 強調色（設定で変えられる。v0.20.0〜） */
+    var Accent by mutableStateOf(Color(Appearance.DEFAULT_ACCENT))
+        private set
 
     internal fun apply(a: Appearance) {
         wire = Color(a.wireColor)
         panelBase = Color(a.panelColor)
         panelAlpha = a.panelAlpha
+        Accent = Color(a.accentColor)
     }
 }
 

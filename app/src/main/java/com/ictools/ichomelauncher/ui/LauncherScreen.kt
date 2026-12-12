@@ -347,6 +347,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setPadTrail = { vm.setPadTrail(it) },
                     setPhoneMount = { vm.setPhoneMount(it) },
                     setSpeedScale = { vm.setSpeedScale(it) },
+                    setSpeedShowStats = { vm.setSpeedShowStats(it) },
                     setPowerSave = { vm.setPowerSave(it) },
                     setPowerSaveAuto = { vm.setPowerSaveAuto(it) }
                 )
@@ -476,7 +477,11 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                 PanelIds.COMPASS -> CompassPanel(motion, permissions, motionActions)
                 PanelIds.SPEED -> {
                     val settings by vm.settings.collectAsStateWithLifecycle()
-                    SpeedPanel(motion, permissions, motionActions, settings.speedScale.fixedMax)
+                    SpeedPanel(
+                        motion, permissions, motionActions, settings.speedScale.fixedMax,
+                        showStats = settings.speedShowStats,
+                        onShowStats = { vm.setSpeedShowStats(it) }
+                    )
                 }
                 PanelIds.TRACK -> {
                     val track by vm.track.collectAsStateWithLifecycle()

@@ -36,13 +36,15 @@ data class Appearance(
     val panelColor: Int = DEFAULT_PANEL,      // パネル背景の色（RGB、不透明度は panelAlpha）
     val panelAlpha: Float = DEFAULT_PANEL_ALPHA,
     val shape: PanelShapeType = PanelShapeType.CUT,
-    val cornerDp: Float = DEFAULT_CORNER      // カット／角丸の大きさ（0〜24dp）
+    val cornerDp: Float = DEFAULT_CORNER,     // カット／角丸の大きさ（0〜24dp）
+    val accentColor: Int = DEFAULT_ACCENT     // 強調色（タイトル・数字・ボタンの文字など。v0.20.0〜）
 ) {
     companion object {
         const val DEFAULT_WIRE = 0xFFE6E6E6.toInt()
         const val DEFAULT_PANEL = 0xFF000000.toInt()
         const val DEFAULT_PANEL_ALPHA = 0.7f
         const val DEFAULT_CORNER = 12f
+        const val DEFAULT_ACCENT = 0xFFFFFFFF.toInt()
     }
 }
 
@@ -150,6 +152,7 @@ data class LauncherSettings(
     val padTrail: Boolean = true,                 // Pad パネルで指の跡を光の線で残す（v0.14.0〜）
     val phoneMount: PhoneMount = PhoneMount.AUTO, // スマホの置き方（コンパスの基準。v0.14.0〜）
     val speedScale: SpeedScale = SpeedScale.AUTO, // 速度メーターの目盛りの上限（v0.14.0〜）
+    val speedShowStats: Boolean = true,            // 速度メーターの数値一覧（MAX・AVG など）を出す（v0.20.0〜）
     val powerSave: Boolean = false,               // 省電力モードを手動で ON（v0.14.1〜）
     val powerSaveAuto: Boolean = true,            // 端末のバッテリーセーバー中は省電力モードにする（v0.14.1〜）
     val sounds: UiSoundSettings = UiSoundSettings()
@@ -202,6 +205,7 @@ class SettingsRepository(private val context: Context) {
     private val keyRotation = booleanPreferencesKey("rotation_enabled")
     private val keyScheduleDays = intPreferencesKey("schedule_days")
     private val keyWireColor = intPreferencesKey("wire_color")
+    private val keyAccentColor = intPreferencesKey("accent_color")
     private val keyPanelColor = intPreferencesKey("panel_color")
     private val keyPanelAlpha = floatPreferencesKey("panel_alpha")
     private val keyShape = stringPreferencesKey("panel_shape")
@@ -219,6 +223,7 @@ class SettingsRepository(private val context: Context) {
     private val keyPadTrail = booleanPreferencesKey("pad_trail")
     private val keyPhoneMount = stringPreferencesKey("phone_mount")
     private val keySpeedScale = stringPreferencesKey("speed_scale")
+    private val keySpeedStats = booleanPreferencesKey("speed_show_stats")
     private val keySoundsEnabled = booleanPreferencesKey("ui_sounds_enabled")
     private val keySoundsVolume = floatPreferencesKey("ui_sounds_volume")
     private val keySoundsCustom = stringPreferencesKey("ui_sounds_custom")
@@ -241,7 +246,8 @@ class SettingsRepository(private val context: Context) {
             panelColor = this[keyPanelColor] ?: Appearance.DEFAULT_PANEL,
             panelAlpha = (this[keyPanelAlpha] ?: Appearance.DEFAULT_PANEL_ALPHA).coerceIn(0.1f, 1f),
             shape = PanelShapeType.fromId(this[keyShape]),
-            cornerDp = (this[keyCorner] ?: Appearance.DEFAULT_CORNER).coerceIn(0f, 24f)
+            cornerDp = (this[keyCorner] ?: Appearance.DEFAULT_CORNER).coerceIn(0f, 24f),
+            accentColor = this[keyAccentColor] ?: Appearance.DEFAULT_ACCENT
         )
         val media = MediaSettings(
             showQueue = this[keyShowQueue] ?: true,
@@ -271,6 +277,7 @@ class SettingsRepository(private val context: Context) {
             padTrail = this[keyPadTrail] ?: true,
             phoneMount = PhoneMount.fromId(this[keyPhoneMount]),
             speedScale = SpeedScale.fromId(this[keySpeedScale]),
+            speedShowStats = this[keySpeedStats] ?: true,
             powerSave = this[keyPowerSave] ?: false,
             powerSaveAuto = this[keyPowerSaveAuto] ?: true,
             sounds = UiSoundSettings(
@@ -320,6 +327,7 @@ class SettingsRepository(private val context: Context) {
             it[keyPanelAlpha] = a.panelAlpha.coerceIn(0.1f, 1f)
             it[keyShape] = a.shape.id
             it[keyCorner] = a.cornerDp.coerceIn(0f, 24f)
+            it[keyAccentColor] = a.accentColor
         }
     }
 
@@ -379,6 +387,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSpeedScale(scale: SpeedScale) {
         context.ihlDataStore.edit { it[keySpeedScale] = scale.id }
+    }
+
+    /** 速度メーターの数値一覧を出すか（v0.20.0〜） */
+    suspend fun setSpeedShowStats(show: Boolean) {
+        context.ihlDataStore.edit { it[keySpeedStats] = show }
     }
 
     suspend fun setPhoneMount(mount: PhoneMount) {

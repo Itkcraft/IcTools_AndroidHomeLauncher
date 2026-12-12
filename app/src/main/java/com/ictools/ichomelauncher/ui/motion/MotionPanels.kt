@@ -47,6 +47,11 @@ import com.ictools.ichomelauncher.data.PermissionState
 import com.ictools.ichomelauncher.ui.common.WireButton
 import com.ictools.ichomelauncher.ui.theme.IhlColors
 import kotlin.math.abs
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import kotlin.math.max
+import androidx.compose.runtime.remember
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -265,25 +270,55 @@ private fun CompassDial(heading: Float?, modifier: Modifier) {
  * 速度メーターパネル：GPS の速度を弧のメーターと数字で表示し、最高・平均速度、距離、時間なども出す。
  * 横長なら左にメーター・右に数値、縦長なら上にメーター・下に数値を並べる。
  */
+/** これより狭い（幅か高さが下回る）パネルでは数値一覧を出さず、メーターだけにする（dp。v0.20.0〜） */
+private const val SPEED_STATS_MIN = 150f
+
+/**
+ * 速度メーターパネル：弧メーターと数値一覧（MAX・AVG・TRIP など）。
+ * [showStats] が false か、パネルが小さいときはメーターだけを大きく出す（v0.20.0〜）。
+ * メーターのタップで数値一覧の表示を切り替え、長押しで trip reset。
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SpeedPanel(state: MotionState, permissions: PermissionState, actions: MotionActions, fixedMax: Int? = null) {
+fun SpeedPanel(
+    state: MotionState,
+    permissions: PermissionState,
+    actions: MotionActions,
+    fixedMax: Int? = null,
+    showStats: Boolean = true,
+    onShowStats: (Boolean) -> Unit = {}
+) {
     KeepMonitoring(actions, permissions.fineLocation)
     val gpsReady = permissions.fineLocation && permissions.locationEnabled
+    // メーターのタップ・長押し
+    val gaugeTouch = Modifier.combinedClickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+        onClick = { onShowStats(!showStats) },
+        onLongClick = actions.resetTrip
+    )
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 8.dp, top = 6.dp, end = 8.dp, bottom = 20.dp)) {
         // 中の Row / Column から参照できるよう、パネル内の大きさを先に取り出しておく
         val boxW = maxWidth.value
         val boxH = maxHeight.value
+        // 数値一覧を出すか（設定で OFF、またはパネルが小さすぎるときはメーターだけ）
+        val statsVisible = showStats && min(boxW, boxH) >= SPEED_STATS_MIN
         // 右側の文字に十分な幅がとれるときだけ横並び（v0.11.1〜）
-        val sideDial = sideDialSize(boxW, boxH)
+        val sideDial = if (statsVisible) sideDialSize(boxW, boxH) else null
         if (!gpsReady) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Text("SPEED", color = IhlColors.Accent)
                 Spacer(Modifier.height(6.dp))
-                GpsNotice(permissions, actions, compact = false)
+                GpsNotice(permissions, actions, compact = boxW < 220f)
+            }
+        } else if (!statsVisible) {
+            // メーターだけ：パネルいっぱいに大きく
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                SpeedGauge(state, Modifier.size(max(0f, min(boxW, boxH)).dp).then(gaugeTouch), fixedMax)
             }
         } else if (sideDial != null) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                SpeedGauge(state, Modifier.size(sideDial.dp), fixedMax)
+                SpeedGauge(state, Modifier.size(sideDial.dp).then(gaugeTouch), fixedMax)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     SpeedStats(state, twoColumns = false, actions = actions)
@@ -291,7 +326,7 @@ fun SpeedPanel(state: MotionState, permissions: PermissionState, actions: Motion
             }
         } else {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                SpeedGauge(state, Modifier.size(min(boxW, boxH * 0.62f).dp), fixedMax)
+                SpeedGauge(state, Modifier.size(min(boxW, boxH * 0.62f).dp).then(gaugeTouch), fixedMax)
                 Column(Modifier.fillMaxWidth()) { SpeedStats(state, twoColumns = boxW >= 220f, actions = actions) }
             }
         }
@@ -339,8 +374,15 @@ private fun SpeedGauge(state: MotionState, modifier: Modifier, fixedMax: Int? = 
     val accent = IhlColors.Accent
     val top = fixedMax ?: gaugeMax(maxOf(state.maxKmh, state.speedKmh))
     Canvas(modifier) {
-        val stroke = (size.minDimension * 0.035f).coerceIn(3.dp.toPx(), 10.dp.toPx())
+        val stroke = (size.minDimension * 0.035f).coerceIn(2.dp.toPx(), 10.dp.toPx())
         val radius = size.minDimension / 2f - stroke
+        // 小さすぎて描けないときは何もしない（v0.20.0〜）
+        if (radius <= 4.dp.toPx()) return@Canvas
+        // 半径（dp）で、小さいときに省く要素を決める（文字が重ならないように。v0.20.0〜）
+        val radiusDp = radius / density
+        val showScaleNumbers = radiusDp >= 50f   // 目盛りの数字
+        val showUnit = radiusDp >= 32f           // km/h
+        val showGps = radiusDp >= 44f            // GPS ●
         val c = center
         val arcTopLeft = Offset(c.x - radius, c.y - radius)
         val arcSize = Size(radius * 2, radius * 2)
@@ -351,27 +393,30 @@ private fun SpeedGauge(state: MotionState, modifier: Modifier, fixedMax: Int? = 
         // 最高速度の位置（細い線）
         if (state.maxKmh > 0f) {
             val ma = start + sweep * (state.maxKmh / top).coerceIn(0f, 1f)
-            drawTick(c, radius + stroke / 2f, radius - stroke * 1.6f, ma, dim, 1.5f.dp.toPx())
+            drawTick(c, radius + stroke / 2f, max(0f, radius - stroke * 1.6f), ma, dim, 1.5f.dp.toPx())
         }
         // 今の速度の弧
         val frac = if (state.hasFix) (state.speedKmh / top).coerceIn(0f, 1f) else 0f
         if (frac > 0f) drawArc(wire, start, sweep * frac, false, arcTopLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt))
-        // 目盛りと数字（6 等分）
-        val labelStyle = baseStyle.copy(color = dim, fontSize = (radius * 0.1f).coerceIn(8.sp.toPx(), 18.sp.toPx()).toSp())
+        // 目盛りと数字（6 等分）。文字の大きさは半径に比例させ、下限で大きくしすぎない
+        val labelStyle = baseStyle.copy(color = dim, fontSize = (radius * 0.1f).coerceIn(7.sp.toPx(), 18.sp.toPx()).toSp())
         for (i in 0..6) {
             val a = start + sweep * i / 6f
-            drawTick(c, radius - stroke / 2f, radius - stroke * 2.2f, a, wire, 1.dp.toPx())
-            val rad = Math.toRadians(a.toDouble())
-            val lr = radius - stroke * 2.2f - radius * 0.11f
-            drawCentered(measurer, "${top * i / 6}", labelStyle, Offset(c.x + lr * cos(rad).toFloat(), c.y + lr * sin(rad).toFloat()))
+            drawTick(c, radius - stroke / 2f, max(0f, radius - stroke * 2.2f), a, wire, 1.dp.toPx())
+            if (showScaleNumbers) {
+                val rad = Math.toRadians(a.toDouble())
+                val lr = radius - stroke * 2.2f - radius * 0.11f
+                drawCentered(measurer, "${top * i / 6}", labelStyle, Offset(c.x + lr * cos(rad).toFloat(), c.y + lr * sin(rad).toFloat()))
+            }
         }
-        // 中央の数字
+        // 中央の数字（下限を小さくして、小さいメーターでもはみ出さないように）
         val speedText = if (state.hasFix) "${Math.round(state.speedKmh)}" else "--"
-        val bigStyle = baseStyle.copy(color = if (state.hasFix) accent else dim, fontSize = (radius * 0.42f).coerceIn(14.sp.toPx(), 120.sp.toPx()).toSp())
-        drawCentered(measurer, speedText, bigStyle, Offset(c.x, c.y - radius * 0.02f))
-        val unitStyle = baseStyle.copy(color = dim, fontSize = (radius * 0.12f).coerceIn(9.sp.toPx(), 24.sp.toPx()).toSp())
-        drawCentered(measurer, if (state.hasFix) "km/h" else "GPS 待ち", unitStyle, Offset(c.x, c.y + radius * 0.32f))
-        drawCentered(measurer, "GPS ${if (state.hasFix) "●" else "○"}", unitStyle, Offset(c.x, c.y + radius * 0.62f))
+        val bigStyle = baseStyle.copy(color = if (state.hasFix) accent else dim, fontSize = (radius * 0.42f).coerceIn(8.sp.toPx(), 120.sp.toPx()).toSp())
+        val bigY = if (showUnit) c.y - radius * 0.02f else c.y
+        drawCentered(measurer, speedText, bigStyle, Offset(c.x, bigY))
+        val unitStyle = baseStyle.copy(color = dim, fontSize = (radius * 0.12f).coerceIn(7.sp.toPx(), 24.sp.toPx()).toSp())
+        if (showUnit) drawCentered(measurer, if (state.hasFix) "km/h" else "GPS 待ち", unitStyle, Offset(c.x, c.y + radius * 0.32f))
+        if (showGps) drawCentered(measurer, "GPS ${if (state.hasFix) "●" else "○"}", unitStyle, Offset(c.x, c.y + radius * 0.62f))
     }
 }
 
