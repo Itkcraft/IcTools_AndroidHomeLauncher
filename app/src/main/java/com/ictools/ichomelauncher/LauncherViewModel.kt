@@ -179,7 +179,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (hidden.isEmpty()) list else list.filterNot { it.key in hidden }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, appRepository.apps.value)
 
-    /** 隠したアプリ（ドロワーの一番下の「隠したアプリ」に出す） */
+    /** 隠したアプリ（Hidden パネルに出す） */
     val hiddenApps: StateFlow<List<AppEntry>> = combine(appRepository.apps, _hiddenKeys) { list, hidden ->
         list.filter { it.key in hidden }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -649,7 +649,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             closed(PanelIds.WEATHER, min(w - 32f, 320f), min(360f, h * 0.55f), h * 0.1f, 19),
             closed(PanelIds.TRACK, min(w - 32f, 320f), min(320f, h * 0.5f), h * 0.12f, 20),
             closed(PanelIds.VIDEO, min(w - 32f, 400f), min(300f, h * 0.6f), h * 0.1f, 21),
-            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 22)
+            closed(PanelIds.HIDDEN, min(w - 32f, 320f), min(400f, h * 0.6f), h * 0.12f, 22),
+            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 23)
         ).map { clamp(it) }
     }
 
@@ -936,6 +937,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.OPEN_WEATHER -> openPanel(PanelIds.WEATHER)
             GestureAction.OPEN_TRACK -> openPanel(PanelIds.TRACK)
             GestureAction.OPEN_VIDEO -> openPanel(PanelIds.VIDEO)
+            GestureAction.OPEN_HIDDEN -> openPanel(PanelIds.HIDDEN)
             GestureAction.LAYOUT_DASH -> applyDashboard()
             GestureAction.LAYOUT_NEXT_PRESET -> showToast(applyNextPreset())
             GestureAction.MEDIA_PLAY_PAUSE -> mediaRepository.playPause()

@@ -64,6 +64,7 @@ object CommandHelp {
                 e("trip reset", "速度メーターの最高速度・距離・時間と軌跡を 0 に", "trip", insert = "trip reset"),
                 e("eco [on|off|auto on|auto off]", "省電力モード。引数なしで今の状態。auto はバッテリーセーバーと連動", "eco", insert = "eco "),
                 e("dash", "ダッシュボード配置（ターミナル・速度・コンパス・時計を並べる）", "dash"),
+                e("hidden", "Hidden パネル（隠したアプリ。長押しで「隠すのをやめる」）", "hidden"),
                 e("preset [名前]", "画面プリセット。名前で呼び出し、引数なしで一覧", "preset", insert = "preset "),
                 e("preset save <名前>", "今のパネル配置をプリセットとして保存（同じ名前は上書き）", "preset", insert = "preset save "),
                 e("preset rm <名前>", "プリセットを消す", "preset", insert = "preset rm "),

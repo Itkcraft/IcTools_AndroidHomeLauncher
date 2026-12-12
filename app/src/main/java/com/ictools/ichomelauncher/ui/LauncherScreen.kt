@@ -250,9 +250,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             val favorites by vm.favoriteKeys.collectAsStateWithLifecycle()
             val newApps by vm.newApps.collectAsStateWithLifecycle()
             val categories by vm.categories.collectAsStateWithLifecycle()
-            val hiddenApps by vm.hiddenApps.collectAsStateWithLifecycle()
             DrawerPanel(
-                hiddenApps = hiddenApps,
                 apps = apps,
                 newApps = newApps,
                 favoriteKeys = favorites.toSet(),
@@ -266,6 +264,28 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     openAppInfo = { vm.openAppInfo(it) },
                     setHidden = vm::setAppHidden
                 )
+            )
+        }
+
+        PanelIds.HIDDEN -> {
+            // 隠したアプリ（v0.18.0〜）：Apps と同じ見た目で、長押しで「隠すのをやめる」
+            val hiddenApps by vm.hiddenApps.collectAsStateWithLifecycle()
+            val categories by vm.categories.collectAsStateWithLifecycle()
+            DrawerPanel(
+                apps = hiddenApps,
+                newApps = emptyList(),
+                favoriteKeys = emptySet(),
+                categories = categories,
+                loadIcon = vm::loadIcon,
+                actions = DrawerActions(
+                    launch = { vm.launchApp(it) },
+                    setCategory = vm::setCategory,
+                    toggleFavorite = vm::toggleFavorite,
+                    uninstall = { vm.uninstall(it) },
+                    openAppInfo = { vm.openAppInfo(it) },
+                    setHidden = vm::setAppHidden
+                ),
+                hiddenMode = true
             )
         }
 

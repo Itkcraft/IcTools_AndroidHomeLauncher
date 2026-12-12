@@ -68,6 +68,7 @@ enum class GestureAction(val id: String, val label: String) {
     OPEN_WEATHER("open_weather", "open weather"),
     OPEN_TRACK("open_track", "open track"),
     OPEN_VIDEO("open_video", "open video"),
+    OPEN_HIDDEN("open_hidden", "open hidden apps"),
     LAYOUT_DASH("layout_dash", "dashboard layout"),
     LAYOUT_NEXT_PRESET("layout_next_preset", "next preset"),
     MEDIA_PLAY_PAUSE("media_play_pause", "media play/pause"),

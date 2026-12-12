@@ -78,12 +78,10 @@ fun DrawerPanel(
     categories: CategoryData,
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
     actions: DrawerActions,
-    hiddenApps: List<AppEntry> = emptyList()
+    // true なら Hidden パネル（隠したアプリの一覧。v0.18.0〜）として使う：NEW 欄なし、長押しで「隠すのをやめる」
+    hiddenMode: Boolean = false
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    // 一番下の「隠したアプリ」を広げているか（検索中は出さない）
-    var showHidden by rememberSaveable { mutableStateOf(false) }
-    val hiddenVisible = query.isBlank() && hiddenApps.isNotEmpty()
     val filtered = remember(apps, query) {
         val q = normalizeForSearch(query.trim())
         if (q.isEmpty()) apps else apps.filter { normalizeForSearch(it.label).contains(q) }
@@ -123,12 +121,12 @@ fun DrawerPanel(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text("${filtered.size} apps", color = IhlColors.TextDim)
+        Text(if (hiddenMode) "${filtered.size} hidden apps（長押しで戻す）" else "${filtered.size} apps", color = IhlColors.TextDim)
         Spacer(Modifier.height(4.dp))
 
         // ---- アプリ一覧 ----
         val newKeys = remember(newApps) { newApps.map { it.key }.toSet() }
-        val showNew = query.isBlank() && newApps.isNotEmpty()
+        val showNew = !hiddenMode && query.isBlank() && newApps.isNotEmpty()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // 1 列あたり 200dp 以上とれるなら列を増やす（最大 4 列）
             val columns = (maxWidth / 200.dp).toInt().coerceIn(1, 4)
@@ -143,13 +141,7 @@ fun DrawerPanel(
                         item(key = "header-all") { SectionLabel("ALL") }
                     }
                     items(filtered, key = { it.key }) { app ->
-                        AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions)
-                    }
-                    if (hiddenVisible) {
-                        item(key = "header-hidden") { HiddenHeader(hiddenApps.size, showHidden) { showHidden = !showHidden } }
-                        if (showHidden) items(hiddenApps, key = { "hidden-" + it.key }) { app ->
-                            AppRow(app, loadIcon, isFavorite = false, isNew = false, categories = categories, actions = actions, isHidden = true)
-                        }
+                        AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions, isHidden = hiddenMode)
                     }
                 }
             } else {
@@ -162,29 +154,12 @@ fun DrawerPanel(
                         item(key = "header-all", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("ALL") }
                     }
                     gridItems(filtered, key = { it.key }) { app ->
-                        AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions)
-                    }
-                    if (hiddenVisible) {
-                        item(key = "header-hidden", span = { GridItemSpan(maxLineSpan) }) { HiddenHeader(hiddenApps.size, showHidden) { showHidden = !showHidden } }
-                        if (showHidden) gridItems(hiddenApps, key = { "hidden-" + it.key }) { app ->
-                            AppRow(app, loadIcon, isFavorite = false, isNew = false, categories = categories, actions = actions, isHidden = true)
-                        }
+                        AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions, isHidden = hiddenMode)
                     }
                 }
             }
         }
     }
-}
-
-/** 一番下の「隠したアプリ」の見出し。タップで広げる／たたむ */
-@Composable
-private fun HiddenHeader(count: Int, expanded: Boolean, onToggle: () -> Unit) {
-    Text(
-        (if (expanded) "▾ " else "▸ ") + "隠したアプリ ($count)",
-        color = IhlColors.TextDim,
-        fontSize = 11.sp,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(top = 10.dp, bottom = 4.dp)
-    )
 }
 
 @Composable
@@ -238,7 +213,7 @@ private fun AppRow(
             }
         }
         Spacer(Modifier.width(10.dp))
-        Text(app.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (isHidden) IhlColors.TextDim else IhlColors.Text)
+        Text(app.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = IhlColors.Text)
         if (isNew) Text("NEW ", color = IhlColors.Accent, fontSize = 10.sp)
         if (isFavorite) Text("★", color = IhlColors.TextDim)
         Box {

@@ -43,7 +43,7 @@
 - 音量・明るさパネル：音量4種類と明るさ・自動調整
 - Web パネル：登録したサイトをパネルの中で開く（地図・交通情報など）。URL の入力、共有の「IHL で開く」、`web <URL>` でも開ける。位置情報はサイトごとに聞く
 - 画面プリセット：パネルの配置に名前を付けて保存・呼び出し（設定 → パネル、`preset`、ジェスチャー）
-- アプリを隠す：Apps の長押しから。隠したアプリは Apps の一番下から戻せる
+- アプリを隠す：Apps の長押しから。隠したアプリは専用の Hidden パネル（`hidden` コマンド）に並び、長押しで戻せる
 - コンパスパネル：方位の文字盤・16 方位・緯度経度・高度。止まっているときは磁気センサー（真北に補正）、動いているときは GPS の進行方向を使う
   - スマホをスタンドに縦でも横でも立てて置けば、背面（カメラ側）が向いている方角を出す。設定「スマホの置き方」で 自動／立てて置く／寝かせて置く を選べる
 - 速度メーターパネル：GPS の速度を弧のメーターと数字で表示。最高・平均速度、距離、動いていた時間、高度、精度、衛星数
@@ -105,6 +105,7 @@
 | `sound` / `?` | 音量・明るさパネル／ヘルプパネルを開く |
 | `pattern` | パターンパネルを開く |
 | `web [URL]` / `html` | Web パネルを開く。URL を付けるとパネルで開く |
+| `hidden` | Hidden パネル（隠したアプリ）を開く |
 | `preset [名前]` | 画面プリセットの一覧／呼び出し。`preset save <名前>` で保存、`preset rm <名前>` で削除 |
 | `video [URL]` / `yt [URL]` | 動画パネルを開く。YouTube の URL を付けるとパネルで流す |
 | `compass` | コンパスパネルを開く |
@@ -148,7 +149,7 @@
 | `pinch_in` | 画面全体 | `none` |
 | `pinch_out` | 画面全体 | `close_focused` |
 
-選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_video` / `open_compass` / `open_speed` / `open_heading` / `open_games` / `open_weather` / `open_track` / `layout_dash` / `layout_next_preset` / `new_memo` / `close_focused` / `close_all`
+選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_video` / `open_hidden` / `open_compass` / `open_speed` / `open_heading` / `open_games` / `open_weather` / `open_track` / `layout_dash` / `layout_next_preset` / `new_memo` / `close_focused` / `close_all`
 
 - 画面端のシステムジェスチャー領域（ホーム・戻る）で始まったスワイプは無視します
 - Pad パネルでは、背景とは別に tap / swipe（上下左右）/ double_tap / long_press の割り当てを設定できます（設定パネルの「タッチパッド」）
