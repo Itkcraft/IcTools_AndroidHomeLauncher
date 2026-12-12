@@ -30,6 +30,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ictools.ichomelauncher.data.LayoutPreset
+import com.ictools.ichomelauncher.data.CarMode
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.ictools.ichomelauncher.data.PresetRepository
 import com.ictools.ichomelauncher.ui.common.WireButton
 import com.ictools.ichomelauncher.ui.theme.IhlColors
@@ -42,7 +46,10 @@ class PresetActions(
     val save: (String) -> String = { "" },
     val apply: (String) -> String = { "" },
     val delete: (String) -> String = { "" },
-    val rename: (String, String) -> String = { _, _ -> "" }
+    val rename: (String, String) -> String = { _, _ -> "" },
+    // 車で自動プリセット（v0.20.0〜）
+    val setCarMode: (CarMode) -> Unit = {},
+    val pairedDevices: () -> List<Pair<String, String>>? = { null }   // 権限が無いときは null
 )
 
 /**
@@ -168,4 +175,62 @@ private fun NameField(value: String, hint: String, modifier: Modifier, onChange:
             modifier = Modifier.fillMaxWidth()
         )
     }
+}
+
+/**
+ * 設定 → パネル の「車で自動プリセット」（v0.20.0〜）：
+ * 選んだ Bluetooth 機器（車）につながったらプリセットを呼び出し、切れたら元の配置に戻す。
+ */
+@Composable
+fun CarModeSection(mode: CarMode, presets: List<LayoutPreset>, actions: PresetActions) {
+    // ペアリング済み機器（null = 権限が無い）。許可したあとに読み直す
+    var devices by remember { mutableStateOf(actions.pairedDevices()) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        devices = actions.pairedDevices()
+    }
+
+    Text("[ 車で自動プリセット ]", color = IhlColors.Accent)
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("使う", Modifier.weight(1f))
+        ToggleButton(mode.enabled) { actions.setCarMode(mode.copy(enabled = it)) }
+    }
+    Spacer(Modifier.height(4.dp))
+    // ---- 車（Bluetooth 機器） ----
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("車の Bluetooth", Modifier.weight(1f))
+        val list = devices
+        if (list == null) {
+            WireButton("Bluetoothの許可", onClick = { launcher.launch(Manifest.permission.BLUETOOTH_CONNECT) })
+        } else {
+            val current = if (mode.deviceAddress.isEmpty()) "未選択" else mode.deviceName.ifEmpty { mode.deviceAddress }
+            OptionDropdown(current, list.map { it.first to it }, dim = mode.deviceAddress.isEmpty()) { (name, address) ->
+                actions.setCarMode(mode.copy(deviceName = name, deviceAddress = address))
+            }
+        }
+    }
+    if (devices?.isEmpty() == true) {
+        Text("ペアリング済みの機器がありません（先に端末の設定で車とペアリングしてください）", color = IhlColors.TextDim, fontSize = 10.sp)
+    }
+    Spacer(Modifier.height(4.dp))
+    // ---- 呼び出すプリセット ----
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("呼び出すプリセット", Modifier.weight(1f))
+        if (presets.isEmpty()) {
+            Text("プリセットがありません", color = IhlColors.TextDim, fontSize = 11.sp)
+        } else {
+            OptionDropdown(mode.preset.ifEmpty { "未選択" }, presets.map { it.name to it.name }, dim = mode.preset.isEmpty()) {
+                actions.setCarMode(mode.copy(preset = it))
+            }
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("切れたら元の配置に戻す", Modifier.weight(1f))
+        ToggleButton(mode.restore) { actions.setCarMode(mode.copy(restore = it)) }
+    }
+    Text(
+        "車とつながった瞬間にプリセットを呼び出します。IcHomeLauncher が動く前からつながっていた場合は反応しません（一度切ってつなぎ直すと動きます）",
+        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+    )
 }

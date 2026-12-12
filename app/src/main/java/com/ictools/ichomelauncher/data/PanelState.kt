@@ -32,12 +32,13 @@ object PanelIds {
     const val TRACK = "track"       // 軌跡パネル（走った道を線で描く、v0.14.0〜）
     const val VIDEO = "video"       // 動画パネル（YouTube の埋め込みプレーヤー、v0.17.0〜）
     const val HIDDEN = "hidden"     // 隠したアプリのパネル（v0.18.0〜）
+    const val DRIVES = "drives"     // ドライブ記録（v0.20.0〜）
 
     /** メモパネルのID接頭辞 */
     const val MEMO_PREFIX = "memo:"
 
     /** 1 つずつしか開かないパネル */
-    val SINGLETONS = listOf(TERMINAL, DRAWER, SETTINGS, MEDIA, SCHEDULE, HISTORY, CLOCK, CALENDAR, STATUS, NETWORK, FAVORITES, PAD, SOUND, HELP, PATTERN, HTML, COMPASS, SPEED, HEADING, GAMES, WEATHER, TRACK, VIDEO, HIDDEN)
+    val SINGLETONS = listOf(TERMINAL, DRAWER, SETTINGS, MEDIA, SCHEDULE, HISTORY, CLOCK, CALENDAR, STATUS, NETWORK, FAVORITES, PAD, SOUND, HELP, PATTERN, HTML, COMPASS, SPEED, HEADING, GAMES, WEATHER, TRACK, VIDEO, HIDDEN, DRIVES)
 
     fun isMemo(id: String): Boolean = id.startsWith(MEMO_PREFIX)
     fun memoPanelId(memoId: String): String = MEMO_PREFIX + memoId
@@ -69,6 +70,7 @@ object PanelIds {
         TRACK -> "Track"
         VIDEO -> "Video"
         HIDDEN -> "Hidden"
+        DRIVES -> "Drives"
         else -> if (isMemo(id)) "Memo" else id
     }
 }

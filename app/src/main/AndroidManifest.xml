@@ -34,6 +34,8 @@
         tools:ignore="ProtectedPermissions" />
     <!-- アプリのアンインストール画面を開く（実際の削除は OS の確認ダイアログで行う） -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- 車で自動プリセット：ペアリング済み機器の一覧と、接続・切断の通知を受け取る（v0.20.0〜） -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <!-- カメラ・ライトは必須ではない（無い端末でもインストール可能） -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />

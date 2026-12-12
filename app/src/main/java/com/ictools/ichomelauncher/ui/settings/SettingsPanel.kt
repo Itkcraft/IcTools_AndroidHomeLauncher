@@ -53,6 +53,7 @@ import com.ictools.ichomelauncher.data.UiSoundStream
 import com.ictools.ichomelauncher.data.AssistMethod
 import com.ictools.ichomelauncher.data.LauncherSettings
 import com.ictools.ichomelauncher.data.LayoutPreset
+import com.ictools.ichomelauncher.data.CarMode
 import com.ictools.ichomelauncher.data.MediaSettings
 import com.ictools.ichomelauncher.data.PanelShapeType
 import com.ictools.ichomelauncher.data.PermissionState
@@ -79,6 +80,9 @@ class SettingsActions(
     val resetPadGestures: () -> Unit,
     val resetLayout: () -> Unit,
     val openHomeSettings: () -> Unit,
+    // v0.20.0〜：設定の書き出し・読み込み（結果の文を返す）
+    val exportSettings: (Uri, (String) -> Unit) -> Unit = { _, _ -> },
+    val importSettings: (Uri, (String) -> Unit) -> Unit = { _, _ -> },
     val setScheduleDays: (Int) -> Unit,
     val requestNotificationAccess: () -> Unit,
     val openAppInfo: () -> Unit,
@@ -130,7 +134,8 @@ fun SettingsPanel(
     actions: SettingsActions,
     power: PowerSaveInfo = PowerSaveInfo(),
     presets: List<LayoutPreset> = emptyList(),
-    presetActions: PresetActions = PresetActions()
+    presetActions: PresetActions = PresetActions(),
+    carMode: CarMode = CarMode()
 ) {
     // 項目が増えたので、5 つのタブに分ける（v0.14.0〜）
     var tab by rememberSaveable { mutableStateOf(SettingsTab.DISPLAY) }
@@ -167,7 +172,7 @@ fun SettingsPanel(
                     SettingsTab.DISPLAY -> DisplayTab(settings, blurAvailable, permissions, rates, actions, power)
                     SettingsTab.CONTROL -> ControlTab(settings, blurAvailable, permissions, rates, actions)
                     SettingsTab.SOUND -> SoundTab(settings, blurAvailable, permissions, rates, actions)
-                    SettingsTab.PANELS -> PanelsTab(settings, blurAvailable, permissions, rates, actions, presets, presetActions)
+                    SettingsTab.PANELS -> PanelsTab(settings, blurAvailable, permissions, rates, actions, presets, presetActions, carMode)
                     SettingsTab.INFO -> InfoTab(settings, blurAvailable, permissions, rates, actions)
                 }
             }
@@ -388,11 +393,15 @@ private fun ColumnScope.PanelsTab(
     rates: DisplayRates,
     actions: SettingsActions,
     presets: List<LayoutPreset>,
-    presetActions: PresetActions
+    presetActions: PresetActions,
+    carMode: CarMode
 ) {
     // ---- 画面プリセット（v0.18.0〜） ----
     Spacer(Modifier.height(12.dp))
     PresetSection(presets, presetActions)
+    // ---- 車で自動プリセット（v0.20.0〜） ----
+    Spacer(Modifier.height(12.dp))
+    CarModeSection(carMode, presets, presetActions)
 
     // ---- パネル ----
     SectionHeader("パネル")
@@ -513,6 +522,10 @@ private fun ColumnScope.InfoTab(
     PermissionRow("システム設定の変更", permissions.writeSettings, actions.requestWriteSettings)
     Text("画面の明るさの変更（Sound パネル・bright コマンド）で使用", color = IhlColors.TextDim, fontSize = 11.sp)
 
+    // ---- バックアップ（v0.20.0〜） ----
+    SectionHeader("バックアップ")
+    BackupSection(actions)
+
     // ---- 情報 ----
     SectionHeader("情報")
     Text("IcHomeLauncher v${BuildConfig.VERSION_NAME}")
@@ -530,6 +543,49 @@ private fun ColumnScope.InfoTab(
     Spacer(Modifier.height(10.dp))
     Text("データの出典", fontWeight = FontWeight.Bold)
     Text("・天気：Open-Meteo.com（CC BY 4.0）")
+}
+
+/**
+ * 設定の書き出し・読み込み（v0.20.0〜）。
+ * 書き出しは保存先を選んで JSON に。読み込みは 2 回押しで確認してから、今の設定と入れ替えて IHL を再起動する。
+ */
+@Composable
+private fun BackupSection(actions: SettingsActions) {
+    var message by remember { mutableStateOf<String?>(null) }
+    var confirmImport by remember { mutableStateOf(false) }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            message = "書き出し中…"
+            actions.exportSettings(uri) { message = it }
+        }
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        confirmImport = false
+        if (uri != null) {
+            message = "読み込み中…"
+            actions.importSettings(uri) { message = it }
+        }
+    }
+    Text(
+        "パネル配置・プリセット・見た目・メモ・お気に入り・種類・隠したアプリ・Web の登録などをまとめて 1 つのファイルにします。ウィジェットは端末ごとなので含みません",
+        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+    )
+    Spacer(Modifier.height(6.dp))
+    Row {
+        WireButton("書き出す", onClick = {
+            val date = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+            exporter.launch("ihl_settings_$date.json")
+        })
+        Spacer(Modifier.width(6.dp))
+        WireButton(if (confirmImport) "もう一度押して読み込む" else "読み込む", onClick = {
+            if (confirmImport) importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+            else confirmImport = true
+        })
+    }
+    if (confirmImport) {
+        Text("今の設定は読み込んだ内容に置き換わります", color = IhlColors.TextDim, fontSize = 10.sp)
+    }
+    message?.let { Text(it, color = IhlColors.TextDim, fontSize = 11.sp) }
 }
 
 /** 操作音：ON/OFF・音量・場面ごとの音（内蔵の電子音か、自分で選んだファイル） */
@@ -601,7 +657,7 @@ private fun SectionHeader(title: String) {
 
 /** ON/OFF 切り替え */
 @Composable
-private fun ToggleButton(checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun ToggleButton(checked: Boolean, onChange: (Boolean) -> Unit) {
     Box(
         Modifier
             .border(1.dp, if (checked) IhlColors.BorderFocused else IhlColors.Border, SmallCutShape)
@@ -748,7 +804,7 @@ private fun GestureRow(type: GestureType, action: GestureAction, onSelect: (Gest
 
 /** 選択肢のドロップダウン */
 @Composable
-private fun <T> OptionDropdown(current: String, options: List<Pair<String, T>>, dim: Boolean = false, onSelect: (T) -> Unit) {
+internal fun <T> OptionDropdown(current: String, options: List<Pair<String, T>>, dim: Boolean = false, onSelect: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         Box(

@@ -63,6 +63,8 @@ import com.ictools.ichomelauncher.ui.media.MediaPanel
 import com.ictools.ichomelauncher.ui.media.MediaPanelState
 import com.ictools.ichomelauncher.ui.memo.MemoPanel
 import com.ictools.ichomelauncher.ui.motion.CompassPanel
+import com.ictools.ichomelauncher.ui.motion.DriveActions
+import com.ictools.ichomelauncher.ui.motion.DrivesPanel
 import com.ictools.ichomelauncher.ui.motion.HeadingPanel
 import com.ictools.ichomelauncher.ui.motion.MotionActions
 import com.ictools.ichomelauncher.ui.motion.SpeedPanel
@@ -299,8 +301,12 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             val powerSaving by vm.powerSaving.collectAsStateWithLifecycle()
             val systemPowerSave by vm.systemPowerSave.collectAsStateWithLifecycle()
             val presets by vm.presets.collectAsStateWithLifecycle()
+            val carMode by vm.carMode.collectAsStateWithLifecycle()
             val presetActions = remember(vm) {
-                PresetActions(save = vm::savePreset, apply = vm::applyPreset, delete = vm::deletePreset, rename = vm::renamePreset)
+                PresetActions(
+                    save = vm::savePreset, apply = vm::applyPreset, delete = vm::deletePreset, rename = vm::renamePreset,
+                    setCarMode = vm::setCarMode, pairedDevices = vm::pairedDevices
+                )
             }
             SettingsPanel(
                 settings = settings,
@@ -310,6 +316,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                 power = PowerSaveInfo(active = powerSaving, systemSaver = systemPowerSave),
                 presets = presets,
                 presetActions = presetActions,
+                carMode = carMode,
                 actions = SettingsActions(
                     setBlurEnabled = { vm.setBlurEnabled(it) },
                     setBlurRadius = { vm.setBlurRadius(it) },
@@ -348,6 +355,8 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setPhoneMount = { vm.setPhoneMount(it) },
                     setSpeedScale = { vm.setSpeedScale(it) },
                     setSpeedShowStats = { vm.setSpeedShowStats(it) },
+                    exportSettings = vm::exportSettings,
+                    importSettings = vm::importSettings,
                     setPowerSave = { vm.setPowerSave(it) },
                     setPowerSaveAuto = { vm.setPowerSaveAuto(it) }
                 )
@@ -489,6 +498,24 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                 }
                 else -> HeadingPanel(motion, permissions, motionActions)
             }
+        }
+
+        PanelIds.DRIVES -> {
+            // ドライブ記録（v0.20.0〜）
+            val drives by vm.drives.collectAsStateWithLifecycle()
+            val current by vm.currentDrive.collectAsStateWithLifecycle()
+            val driveActions = remember(vm) { DriveActions(vm::deleteDrive, vm::clearDrives, vm::finishDrive) }
+            val motionActions = remember(vm) {
+                MotionActions(
+                    acquire = vm::acquireMotion,
+                    release = vm::releaseMotion,
+                    resetTrip = vm::resetTrip,
+                    onPermissionResult = vm::onMotionPermissionResult,
+                    openLocationSettings = { vm.startActivitySafely(Permissions.locationSettingsIntent()); Unit },
+                    openAppInfo = openAppInfo
+                )
+            }
+            DrivesPanel(drives, current, driveActions, permissions, motionActions)
         }
 
         PanelIds.GAMES -> {

@@ -2,6 +2,7 @@ package com.ictools.ichomelauncher
 
 import com.ictools.ichomelauncher.data.RefreshRateMode
 import android.os.PowerManager
+import android.os.Build
 import android.content.IntentFilter
 import android.content.Context
 import android.content.BroadcastReceiver
@@ -32,6 +33,16 @@ import com.ictools.ichomelauncher.data.MediaInfo
 import com.ictools.ichomelauncher.data.MediaRepository
 import com.ictools.ichomelauncher.data.Memo
 import com.ictools.ichomelauncher.data.MemoRepository
+import android.Manifest
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.content.pm.PackageManager
+import com.ictools.ichomelauncher.data.CarMode
+import com.ictools.ichomelauncher.data.CarModeRepository
+import com.ictools.ichomelauncher.data.BackupRepository
+import com.ictools.ichomelauncher.data.DriveRecord
+import com.ictools.ichomelauncher.data.DriveRecorder
+import com.ictools.ichomelauncher.data.DriveRepository
 import com.ictools.ichomelauncher.data.MotionMonitor
 import com.ictools.ichomelauncher.data.MotionState
 import com.ictools.ichomelauncher.data.PhoneMount
@@ -341,6 +352,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val motion: StateFlow<MotionState> = motionMonitor.state
     val track: StateFlow<List<TrackPoint>> = motionMonitor.track
 
+    // ---- ドライブ記録（v0.20.0〜）：GPS が動いている間の走行を 1 回ずつ残す ----
+    private val driveRecorder = DriveRecorder(viewModelScope, DriveRepository(application))
+    val drives: StateFlow<List<DriveRecord>> = driveRecorder.log
+    val currentDrive: StateFlow<DriveRecord?> = driveRecorder.current
+    fun deleteDrive(id: String) = driveRecorder.delete(id)
+    fun clearDrives() = driveRecorder.clear()
+    fun finishDrive() = driveRecorder.finishNow()
+
     // ---- お気に入り ----
 
     private val _favoriteKeys = MutableStateFlow<List<String>>(emptyList())
@@ -443,6 +462,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _categories.value = categoryRepository.load()
         }
         mediaRepository.start()
+        // ドライブ記録：保存分を読んでから、速度・位置の変化を流し込む
+        viewModelScope.launch {
+            driveRecorder.load()
+            motionMonitor.state.collect { driveRecorder.onMotion(it) }
+        }
         // 表示日数が変わったら予定を読み直す
         viewModelScope.launch {
             settings.map { it.scheduleDays }.distinctUntilChanged().drop(1).collect { reloadEvents() }
@@ -650,7 +674,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             closed(PanelIds.TRACK, min(w - 32f, 320f), min(320f, h * 0.5f), h * 0.12f, 20),
             closed(PanelIds.VIDEO, min(w - 32f, 400f), min(300f, h * 0.6f), h * 0.1f, 21),
             closed(PanelIds.HIDDEN, min(w - 32f, 320f), min(400f, h * 0.6f), h * 0.12f, 22),
-            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 23)
+            closed(PanelIds.DRIVES, min(w - 32f, 340f), min(380f, h * 0.6f), h * 0.12f, 23),
+            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 24)
         ).map { clamp(it) }
     }
 
@@ -938,6 +963,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.OPEN_TRACK -> openPanel(PanelIds.TRACK)
             GestureAction.OPEN_VIDEO -> openPanel(PanelIds.VIDEO)
             GestureAction.OPEN_HIDDEN -> openPanel(PanelIds.HIDDEN)
+            GestureAction.OPEN_DRIVES -> openPanel(PanelIds.DRIVES)
             GestureAction.LAYOUT_DASH -> applyDashboard()
             GestureAction.LAYOUT_NEXT_PRESET -> showToast(applyNextPreset())
             GestureAction.MEDIA_PLAY_PAUSE -> mediaRepository.playPause()
@@ -1070,6 +1096,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val preset = _presets.value.firstOrNull { it.name == name.trim() }
             ?: _presets.value.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
             ?: return "no such preset: ${name.trim()}"
+        val scaled = applyLayout(preset)
+        lastPresetName = preset.name
+        return if (scaled) "preset: ${preset.name} (resized to this screen)" else "preset: ${preset.name}"
+    }
+
+    /** 配置をそのまま当てはめる（プリセット呼び出しと、車モードで元に戻すときに使う）。戻り値は比率で合わせたか */
+    private fun applyLayout(preset: LayoutPreset): Boolean {
         val sx = if (preset.screenWidthDp > 0f && screenWidth > 0f) screenWidth / preset.screenWidthDp else 1f
         val sy = if (preset.screenHeightDp > 0f && screenHeight > 0f) screenHeight / preset.screenHeightDp else 1f
         val scaled = abs(sx - 1f) > 0.01f || abs(sy - 1f) > 0.01f
@@ -1089,9 +1122,83 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )
             )
         })
-        lastPresetName = preset.name
         persist()
-        return if (scaled) "preset: ${preset.name} (resized to this screen)" else "preset: ${preset.name}"
+        return scaled
+    }
+
+    // ================================================================
+    // 車で自動プリセット（v0.20.0〜）
+    // ================================================================
+
+    private val carModeRepository = CarModeRepository(application)
+    private val _carMode = MutableStateFlow(CarMode())
+    val carMode: StateFlow<CarMode> = _carMode.asStateFlow()
+
+    fun setCarMode(mode: CarMode) {
+        _carMode.value = mode
+        viewModelScope.launch { carModeRepository.save(mode) }
+    }
+
+    /** ペアリング済みの Bluetooth 機器（名前, アドレス）。権限が無いときは null */
+    fun pairedDevices(): List<Pair<String, String>>? {
+        if (app.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return null
+        return try {
+            val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter ?: return emptyList()
+            adapter.bondedDevices.orEmpty()
+                .map { (it.name ?: it.address) to it.address }
+                .sortedBy { it.first.lowercase() }
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    /** Bluetooth の接続・切断を受け取る（BLUETOOTH_CONNECT の許可が無いと届かない） */
+    private val carReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            val device: BluetoothDevice = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+            }) ?: return
+            val mode = _carMode.value
+            if (!mode.enabled || mode.deviceAddress.isEmpty() || !device.address.equals(mode.deviceAddress, ignoreCase = true)) return
+            when (intent.action) {
+                BluetoothDevice.ACTION_ACL_CONNECTED -> onCarConnected(mode)
+                BluetoothDevice.ACTION_ACL_DISCONNECTED -> onCarDisconnected(mode)
+            }
+        }
+    }
+
+    private fun onCarConnected(mode: CarMode) {
+        if (!loaded) return
+        val preset = _presets.value.firstOrNull { it.name == mode.preset } ?: run {
+            if (mode.preset.isNotEmpty()) showToast("car: preset not found (${mode.preset})")
+            return
+        }
+        viewModelScope.launch {
+            // 元に戻す用に、つながる前の配置を残す（すでに残っていれば上書きしない＝つながり直しで車の配置を残さない）
+            if (mode.restore && carModeRepository.loadSnapshot() == null) {
+                carModeRepository.saveSnapshot(
+                    LayoutPreset("(before car)", landscape, screenWidth, screenHeight, _panels.value, System.currentTimeMillis())
+                )
+            }
+            applyLayout(preset)
+            lastPresetName = preset.name
+            showToast("car: ${preset.name}")
+        }
+    }
+
+    private fun onCarDisconnected(mode: CarMode) {
+        if (!loaded) return
+        viewModelScope.launch {
+            val snapshot = carModeRepository.loadSnapshot() ?: return@launch
+            carModeRepository.saveSnapshot(null)
+            if (!mode.restore) return@launch
+            applyLayout(snapshot)
+            showToast("car: restored")
+        }
     }
 
     /** プリセットを消す */
@@ -1126,6 +1233,42 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val index = pool.indexOfFirst { it.name == lastPresetName }
         val next = pool[(index + 1).mod(pool.size)]
         return applyPreset(next.name)
+    }
+
+    // ---- 設定の書き出し・読み込み（v0.20.0〜） ----
+    private val backupRepository = BackupRepository(application)
+
+    /** 設定を JSON ファイルに書き出す。結果の文は [onDone] に渡す */
+    fun exportSettings(uri: Uri, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            // 書き出す前に、まだ保存していない配置などを書き込んでおく
+            persist()
+            delay(300)
+            onDone(backupRepository.export(uri).message)
+        }
+    }
+
+    /** 設定ファイルを読み込んで入れ替え、IHL を再起動する */
+    fun importSettings(uri: Uri, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            val result = backupRepository.import(uri)
+            onDone(result.message)
+            if (!result.ok) return@launch
+            // これ以降は今の状態を保存しない（読み込んだ内容を上書きしないように）
+            loaded = false
+            showToast(result.message)
+            delay(600)
+            restartApp()
+        }
+    }
+
+    /** IHL を起動し直す（読み込んだ設定で作り直すため） */
+    private fun restartApp() {
+        val app = getApplication<Application>()
+        val intent = Intent(app, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        runCatching { app.startActivity(intent) }
+        Runtime.getRuntime().exit(0)
     }
 
     /** 短いメッセージを画面の下に出す（ジェスチャーで呼び出したとき用） */
@@ -1629,6 +1772,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         runCatching {
             app.registerReceiver(powerSaveReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), Context.RECEIVER_NOT_EXPORTED)
         }
+        // 車モード：Bluetooth の接続・切断（システムの通知）
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+                addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            }
+            app.registerReceiver(carReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        }
+        viewModelScope.launch { _carMode.value = carModeRepository.load() }
         // 操作音の設定が変わったら読み込み直す（差し替えた音だけ）
         viewModelScope.launch {
             settings.map { it.sounds }.distinctUntilChanged().collect { uiSounds.apply(it) }
@@ -1656,6 +1808,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         runCatching { app.unregisterReceiver(powerSaveReceiver) }
+        runCatching { app.unregisterReceiver(carReceiver) }
         appRepository.close()
         mediaRepository.stop()
         calendarRepository.stopObserving()
