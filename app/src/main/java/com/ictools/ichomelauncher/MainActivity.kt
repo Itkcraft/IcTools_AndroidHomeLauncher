@@ -2,6 +2,7 @@ package com.ictools.ichomelauncher
 
 import com.ictools.ichomelauncher.data.RefreshRateMode
 import android.content.Intent
+import android.widget.Toast
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.hardware.display.DisplayManager
@@ -76,6 +77,8 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) { }
 
         viewModel.setBlurAvailable(windowManager.isCrossWindowBlurEnabled)
+        // 共有から起動されたとき（作り直しのときは処理済みなので見ない）
+        if (savedInstanceState == null) handleVideoIntent(intent)
 
         // 設定またはぼかし可否が変わったらウィンドウのぼかし半径を更新する
         lifecycleScope.launch {
@@ -157,7 +160,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // ホームボタンで再度呼ばれた場合：v0.1.0 では何もしない
+        // ホームボタンで再度呼ばれた場合は何もしない。共有から来たときは動画パネルで流す（v0.17.0〜）
+        handleVideoIntent(intent)
+    }
+
+    /** 共有（ShareToVideoActivity）から渡された文字列を動画パネルで流す。1 回使ったら消す */
+    private fun handleVideoIntent(intent: Intent?) {
+        val text = intent?.getStringExtra(EXTRA_VIDEO_TEXT) ?: return
+        intent.removeExtra(EXTRA_VIDEO_TEXT)
+        if (!viewModel.playVideo(text)) {
+            Toast.makeText(this, "YouTube の動画の URL ではありませんでした", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    companion object {
+        /** 共有から動画パネルに渡す文字列 */
+        const val EXTRA_VIDEO_TEXT = "com.ictools.ichomelauncher.extra.VIDEO_TEXT"
     }
 
     // ---- 高リフレッシュレート（v0.13.0〜） ----

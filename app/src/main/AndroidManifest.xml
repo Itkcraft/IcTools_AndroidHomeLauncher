@@ -102,6 +102,21 @@
             </intent-filter>
         </activity>
 
+        <!-- 共有メニューの「IHL で再生」：YouTube などから共有された URL を動画パネルで流す（v0.17.0〜） -->
+        <activity
+            android:name=".ShareToVideoActivity"
+            android:exported="true"
+            android:label="IHL で再生"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- 通知リスナー：通知履歴の記録と、再生中メディアの取得に使う（「通知へのアクセス」の許可が必要） -->
         <service
             android:name=".service.IhlNotificationListener"

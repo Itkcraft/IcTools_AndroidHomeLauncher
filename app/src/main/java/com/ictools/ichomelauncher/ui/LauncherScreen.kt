@@ -45,6 +45,8 @@ import com.ictools.ichomelauncher.ui.pad.PadPanel
 import com.ictools.ichomelauncher.ui.pattern.PatternPanel
 import com.ictools.ichomelauncher.ui.html.HtmlActions
 import com.ictools.ichomelauncher.ui.html.HtmlPanel
+import com.ictools.ichomelauncher.ui.video.VideoActions
+import com.ictools.ichomelauncher.ui.video.VideoPanel
 import com.ictools.ichomelauncher.ui.sound.SoundPanel
 import com.ictools.ichomelauncher.ui.help.HelpPanel
 import com.ictools.ichomelauncher.ui.favorites.FavoriteActions
@@ -469,6 +471,18 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             GamesPanel(GamesState(games, selected, connected, rates, settings.highRefreshRate), gamesActions)
         }
 
+        PanelIds.VIDEO -> {
+            val request by vm.videoRequest.collectAsStateWithLifecycle()
+            val recent by vm.recentVideos.collectAsStateWithLifecycle()
+            val videoActions = remember(vm) {
+                VideoActions(
+                    play = vm::playVideo,
+                    openExternally = vm::openVideoExternally,
+                    clearRecent = vm::clearRecentVideos
+                )
+            }
+            VideoPanel(request, recent, videoActions)
+        }
         PanelIds.HTML -> {
             val library by vm.htmlLibrary.collectAsStateWithLifecycle()
             val message by vm.htmlMessage.collectAsStateWithLifecycle()

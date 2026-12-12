@@ -60,6 +60,7 @@ object CommandHelp {
                 e("games | game", "ゲームパネル（ゲームの一覧と温度・RAM・バッテリー）", "games", "game"),
                 e("weather | wx", "天気パネル（今の天気・今日と明日・12 時間先）", "weather", "wx"),
                 e("track", "軌跡パネル（走った道を線で描く。地図なし・北が上）", "track"),
+                e("video | yt [URL]", "動画パネル。YouTube の URL を付けるとパネルで流す", "video", "yt", insert = "video "),
                 e("trip reset", "速度メーターの最高速度・距離・時間と軌跡を 0 に", "trip", insert = "trip reset"),
                 e("eco [on|off|auto on|auto off]", "省電力モード。引数なしで今の状態。auto はバッテリーセーバーと連動", "eco", insert = "eco "),
                 e("dash", "ダッシュボード配置（ターミナル・速度・コンパス・時計を並べる）", "dash"),

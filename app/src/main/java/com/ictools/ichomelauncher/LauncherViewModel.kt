@@ -21,6 +21,9 @@ import com.ictools.ichomelauncher.data.HistoryRepository
 import com.ictools.ichomelauncher.data.LaunchRecord
 import com.ictools.ichomelauncher.data.LaunchEvent
 import com.ictools.ichomelauncher.data.CommandRecord
+import com.ictools.ichomelauncher.data.RecentVideo
+import com.ictools.ichomelauncher.data.VideoRef
+import com.ictools.ichomelauncher.data.VideoRepository
 import com.ictools.ichomelauncher.data.LauncherSettings
 import com.ictools.ichomelauncher.data.MediaInfo
 import com.ictools.ichomelauncher.data.MediaRepository
@@ -261,6 +264,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** 時刻つきのコマンド記録（新しい順。v0.16.0〜） */
     val commandLog: StateFlow<List<CommandRecord>> = _commandLog.asStateFlow()
 
+    // ---- 動画パネル（v0.17.0〜） ----
+
+    private val videoRepository = VideoRepository(application)
+
+    private val _recentVideos = MutableStateFlow<List<RecentVideo>>(emptyList())
+
+    /** 最近流した動画（新しい順） */
+    val recentVideos: StateFlow<List<RecentVideo>> = _recentVideos.asStateFlow()
+
+    /** 動画パネルへの依頼。play が false なら頭出しだけ（自動で流さない）。seq は同じ動画をもう一度流すとき用 */
+    data class VideoRequest(val ref: VideoRef, val play: Boolean, val seq: Long)
+
+    private val _videoRequest = MutableStateFlow<VideoRequest?>(null)
+    val videoRequest: StateFlow<VideoRequest?> = _videoRequest.asStateFlow()
+    private var videoSeq = 0L
+
     /** 通知履歴（新しい順） */
     val notifications: StateFlow<List<NotificationRecord>> = notificationHistory.records
 
@@ -360,6 +379,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         override fun onHistoryChanged(history: List<String>) {
             viewModelScope.launch { historyRepository.saveCommands(history) }
         }
+        override fun playVideo(url: String): Boolean = this@LauncherViewModel.playVideo(url)
         override fun onCommandRun(input: String) {
             _commandLog.value = (listOf(CommandRecord(input, System.currentTimeMillis())) + _commandLog.value)
                 .take(HistoryRepository.MAX_COMMAND_LOG)
@@ -373,6 +393,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _launchHistory.value = historyRepository.loadLaunches()
             _launchLog.value = historyRepository.loadLaunchLog()
             _commandLog.value = historyRepository.loadCommandLog()
+            // 動画パネル：最後の動画を頭出しだけしておく（勝手には流さない）
+            _recentVideos.value = videoRepository.loadRecent()
+            _recentVideos.value.firstOrNull()?.let { _videoRequest.value = VideoRequest(it.ref, false, ++videoSeq) }
             _favoriteKeys.value = favoritesRepository.load()
             _favoriteGroups.value = favoritesRepository.loadGroups()
             aliases = aliasRepository.load()
@@ -585,7 +608,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             closed(PanelIds.GAMES, min(w - 32f, 360f), min(440f, h * 0.6f), h * 0.08f, 18),
             closed(PanelIds.WEATHER, min(w - 32f, 320f), min(360f, h * 0.55f), h * 0.1f, 19),
             closed(PanelIds.TRACK, min(w - 32f, 320f), min(320f, h * 0.5f), h * 0.12f, 20),
-            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 21)
+            closed(PanelIds.VIDEO, min(w - 32f, 400f), min(300f, h * 0.6f), h * 0.1f, 21),
+            PanelState(PanelIds.TERMINAL, centeredX(termW), termY, termW, termH, isOpen = true, zOrder = 22)
         ).map { clamp(it) }
     }
 
@@ -871,6 +895,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.OPEN_GAMES -> openPanel(PanelIds.GAMES)
             GestureAction.OPEN_WEATHER -> openPanel(PanelIds.WEATHER)
             GestureAction.OPEN_TRACK -> openPanel(PanelIds.TRACK)
+            GestureAction.OPEN_VIDEO -> openPanel(PanelIds.VIDEO)
             GestureAction.LAYOUT_DASH -> applyDashboard()
             GestureAction.MEDIA_PLAY_PAUSE -> mediaRepository.playPause()
             GestureAction.MEDIA_NEXT -> mediaRepository.next()
@@ -936,6 +961,39 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
         }
         return ok
+    }
+
+    /**
+     * YouTube の URL（または共有された文字列）を動画パネルで流す（v0.17.0〜）。
+     * 読めない文字列なら false
+     */
+    fun playVideo(text: String): Boolean {
+        val ref = VideoRepository.parse(text) ?: return false
+        _videoRequest.value = VideoRequest(ref, true, ++videoSeq)
+        val old = _recentVideos.value.firstOrNull { it.ref.id == ref.id }
+        _recentVideos.value = (listOf(RecentVideo(ref, old?.title.orEmpty(), System.currentTimeMillis())) +
+            _recentVideos.value.filterNot { it.ref.id == ref.id }).take(VideoRepository.MAX_RECENT)
+        viewModelScope.launch { videoRepository.saveRecent(_recentVideos.value) }
+        openPanel(PanelIds.VIDEO)
+        // タイトルがまだ無ければ取りに行く
+        if (old?.title.isNullOrEmpty()) {
+            viewModelScope.launch {
+                val title = videoRepository.fetchTitle(ref) ?: return@launch
+                _recentVideos.value = _recentVideos.value.map { if (it.ref.id == ref.id) it.copy(title = title) else it }
+                videoRepository.saveRecent(_recentVideos.value)
+            }
+        }
+        return true
+    }
+
+    fun clearRecentVideos() {
+        _recentVideos.value = emptyList()
+        viewModelScope.launch { videoRepository.saveRecent(emptyList()) }
+    }
+
+    /** 動画を YouTube アプリ（無ければブラウザ）で開く */
+    fun openVideoExternally(ref: VideoRef) {
+        startActivitySafely(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(ref.watchUrl)))
     }
 
     fun clearLaunchHistory() {

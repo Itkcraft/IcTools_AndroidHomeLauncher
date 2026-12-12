@@ -1,4 +1,4 @@
-# IcHomeLauncher 仕様書（v0.16.0）
+# IcHomeLauncher 仕様書（v0.17.0）
 
 > この文書は Claude Code に実装を依頼するための仕様書。
 > 作者表記は **IcTools**。実装は Claude Code、ビルドは GitHub Actions で行う。
@@ -182,6 +182,7 @@
 | `speed` | Speed | 44章（v0.11.0） |
 | `heading` | Heading | 46章（v0.12.0） |
 | `games` | Games | 49章（v0.13.0） |
+| `video` | Video | 68章（v0.17.0） |
 
 - メモ以外は **各パネル 1 つずつ**。すでに開いている場合は最前面に出すだけ
 - メモは 1 メモ＝1 パネルで、複数同時に開ける（パネルIDは `memo:<メモID>`）
@@ -256,6 +257,7 @@ data class PanelState(
 | `open_compass` / `open_speed` | コンパス／速度メーターを開く（v0.11.0） |
 | `open_heading` | 方位テープを開く（v0.12.0） |
 | `open_games` | ゲームパネルを開く（v0.13.0） |
+| `open_video` | 動画パネルを開く（v0.17.0、68章） |
 | `layout_dash` | ダッシュボード配置にする（v0.11.0、45章） |
 | `close_focused` | フォーカス中のパネルを閉じる |
 | `close_all` | すべてのパネルを閉じる |
@@ -312,6 +314,7 @@ data class PanelState(
 | `compass` / `speed`（`spd`） | コンパス／速度メーターを開く（v0.11.0） |
 | `heading`（`hdg`） | 方位テープを開く（v0.12.0） |
 | `games`（`game`） | ゲームパネルを開く（v0.13.0） |
+| `video` / `yt` `[URL]` | 動画パネルを開く。URL を付けるとパネルで流す（v0.17.0、68章） |
 | `trip reset` | 速度メーターの最高速度・距離・時間と軌跡を 0 に（v0.11.0、軌跡は v0.14.0） |
 | `weather` / `wx` | 天気パネル（v0.14.0） |
 | `track` | 軌跡パネル（v0.14.0） |
@@ -895,3 +898,23 @@ com.ictools.ichomelauncher
 - 対象：ヒストリーのタブ、設定のタブ、メディアの Queue／EQ（両方出ているとき）、ヘルプのカテゴリ（検索していないとき）、カレンダーの月（曜日とマスの上）。お気に入りは v0.10.1 から
 - 切り替えると横にスライドして入れ替わる（ヒストリー・設定・メディア）
 - 中のスライダー・横スクロール・縦スクロールが先に指を使ったときは反応しない。パネルの移動はタイトルバー、背景ジェスチャーは背景だけなのでぶつからない
+
+## 68. 動画パネル（v0.17.0）
+- ほかのアプリのピクチャー・イン・ピクチャーの窓は、Android では他のアプリから動かしたり位置を読んだりできない。そのため YouTube の動画を IHL のパネルの中で流す方式にした
+- 中身は YouTube 公式の埋め込みプレーヤー（IFrame Player API）を WebView で表示。使う関数は公開されているもの（`loadVideoById`・`cueVideoById`・`pauseVideo`）だけ
+- YouTube の決まり（Required Minimum Functionality）に合わせて：
+  - Referer にアプリ ID を入れる（`loadDataWithBaseURL` の baseUrl を `https://com.ictools.ichomelauncher/` にする）。無いとエラー 153 になる
+  - プレーヤーの表示は 200×200dp 以上。足りないときはプレーヤーを出さず「パネルを広げてください」と出す
+  - プレーヤーの上に何も重ねない。入力欄とボタンはプレーヤーの外（上）に置き、プレーヤーの上ではスワイプなどの操作を拾わない
+  - 自動で流すのは、自分で URL を入れた・共有した・コマンドを打ったときだけ。起動時は最後の動画を頭出し（`cueVideoById`）するだけ
+- 開き方：
+  - 共有：テキストの共有先に「IHL で再生」（`ShareToVideoActivity`）。共有された文の中の最初の URL を読む
+  - 入力欄に URL を入れて ▶（キーボードの決定でも）。「paste」はクリップボードの文をそのまま流す
+  - ターミナル：`video`（`yt`）だけならパネルを開く、`video <URL>` で流す
+  - ジェスチャー：`open_video`
+- 読める URL：`youtu.be/ID`、`youtube.com/watch?v=ID`、`/shorts/ID`、`/live/ID`、`/embed/ID`、`/v/ID`（`m.`・`music.`・`www.`・`youtube-nocookie.com` も）、11 文字の動画 ID だけ。開始位置は `t=90`・`90s`・`1m30s`・`1h2m3s`・`start=`
+- 最近の動画：最大 10 件（`video_recent`）。タイトルは YouTube の oEmbed（`https://www.youtube.com/oembed`）から取る。取れなければ動画 ID を出す。≡ で一覧、タップで流す、`clear` で消す
+- ↗：今の動画を YouTube アプリ（無ければブラウザ）で開く。プレーヤーの中の YouTube ロゴなどで別のページに移ろうとしたときも外で開く
+- エラー：101・150（埋め込みが許可されていない）、100（見つからない）、2（URL が正しくない）、5（流せない）をメッセージで出す
+- 止まるとき：IHL が裏に回ったら一時停止（戻っても勝手には再開しない）。パネルを閉じると WebView ごと止める。裏での再生はしない
+- 画面全体のピンチはプレーヤーの上では反応しない（`PinchExclusion`）

@@ -30,12 +30,13 @@ object PanelIds {
     const val GAMES = "games"       // ゲームパネル（ゲームの一覧＋端末の状態、v0.13.0〜）
     const val WEATHER = "weather"   // 天気パネル（Open-Meteo、v0.14.0〜）
     const val TRACK = "track"       // 軌跡パネル（走った道を線で描く、v0.14.0〜）
+    const val VIDEO = "video"       // 動画パネル（YouTube の埋め込みプレーヤー、v0.17.0〜）
 
     /** メモパネルのID接頭辞 */
     const val MEMO_PREFIX = "memo:"
 
     /** 1 つずつしか開かないパネル */
-    val SINGLETONS = listOf(TERMINAL, DRAWER, SETTINGS, MEDIA, SCHEDULE, HISTORY, CLOCK, CALENDAR, STATUS, NETWORK, FAVORITES, PAD, SOUND, HELP, PATTERN, HTML, COMPASS, SPEED, HEADING, GAMES, WEATHER, TRACK)
+    val SINGLETONS = listOf(TERMINAL, DRAWER, SETTINGS, MEDIA, SCHEDULE, HISTORY, CLOCK, CALENDAR, STATUS, NETWORK, FAVORITES, PAD, SOUND, HELP, PATTERN, HTML, COMPASS, SPEED, HEADING, GAMES, WEATHER, TRACK, VIDEO)
 
     fun isMemo(id: String): Boolean = id.startsWith(MEMO_PREFIX)
     fun memoPanelId(memoId: String): String = MEMO_PREFIX + memoId
@@ -65,6 +66,7 @@ object PanelIds {
         GAMES -> "Games"
         WEATHER -> "Weather"
         TRACK -> "Track"
+        VIDEO -> "Video"
         else -> if (isMemo(id)) "Memo" else id
     }
 }

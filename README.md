@@ -4,7 +4,7 @@
 
 - ホーム画面上の表示名：**IHL**
 - パッケージ名：`com.ictools.ichomelauncher`
-- バージョン：**v0.16.0**（ベータ版）
+- バージョン：**v0.17.0**（ベータ版）
 - 作者：IcTools
 - 対応 OS：Android 12（API 31）以降／縦・横画面（端末の自動回転に従う。設定で縦固定にもできる）
 
@@ -64,6 +64,7 @@
 - パターンパネル：パターン認証のような点をなぞって線をつなぐ手遊び（3×3〜5×5）
 - ヘルプパネル：コマンドをカテゴリと検索で探し、タップでターミナルに入力
 - タッチパッドパネル：パネル内のスワイプ・タップに好きなアクションを割り当てられる操作スペース
+- 動画パネル（Video）：YouTube の動画をパネルの中で流す（公式の埋め込みプレーヤー）。YouTube アプリの「共有」→「IHL で再生」、URL の入力、`video <URL>` で開く。IHL が裏に回ると一時停止
 - ドロワー：新しくインストールしたアプリを先頭に表示、長押しメニューからアプリ情報・アンインストール
 - ターミナルの入力補完（グレーのゴーストテキスト、→ ボタンか Tab で確定）とファイル操作
 - 見た目のカスタマイズ（ワイヤー色・パネル背景・パネルの形）
@@ -102,6 +103,7 @@
 | `sound` / `?` | 音量・明るさパネル／ヘルプパネルを開く |
 | `pattern` | パターンパネルを開く |
 | `html` | HTML ビューアを開く |
+| `video [URL]` / `yt [URL]` | 動画パネルを開く。YouTube の URL を付けるとパネルで流す |
 | `compass` | コンパスパネルを開く |
 | `speed` / `spd` | 速度メーターパネルを開く |
 | `heading` / `hdg` | 方位テープパネルを開く |
@@ -143,7 +145,7 @@
 | `pinch_in` | 画面全体 | `none` |
 | `pinch_out` | 画面全体 | `close_focused` |
 
-選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_compass` / `open_speed` / `open_heading` / `open_games` / `open_weather` / `open_track` / `layout_dash` / `new_memo` / `close_focused` / `close_all`
+選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_video` / `open_compass` / `open_speed` / `open_heading` / `open_games` / `open_weather` / `open_track` / `layout_dash` / `new_memo` / `close_focused` / `close_all`
 
 - 画面端のシステムジェスチャー領域（ホーム・戻る）で始まったスワイプは無視します
 - Pad パネルでは、背景とは別に tap / swipe（上下左右）/ double_tap / long_press の割り当てを設定できます（設定パネルの「タッチパッド」）
@@ -174,6 +176,7 @@ GitHub からダウンロードした APK では「通知へのアクセス」�
 - **音楽波形**：ハードウェアで直接処理する再生方式（オフロード再生）では平らなままになることがあります。
 - **停止後の操作**：再生アプリが終了した後のボタン操作は、OS が最後に再生していたアプリへ届けます（再開に対応していないアプリは反応しません）。キューは最後に取得したものを表示します。
 - **ファイル操作**：`Android/data`・`Android/obb` は参照できません。
+- **動画パネル**：ほかのアプリ（YouTube など）のフローティング（ピクチャー・イン・ピクチャー）の窓は動かせないため、IHL のパネルの中で流す方式にしています。投稿者が埋め込みを許可していない動画は流せません（YouTube アプリで開きます）。IHL が裏に回ると止まります。
 - **稼働状況**：CPU 温度、他アプリのプロセス一覧・CPU 使用率・強制終了は取得・操作できません。
 
 ## 使用ライブラリ
@@ -191,6 +194,7 @@ Apache License 2.0 の全文は `app/src/main/assets/licenses/APACHE-2.0.txt` �
 
 ### データの出典
 
+- 動画：YouTube の埋め込みプレーヤー（IFrame Player API）を使います。利用は YouTube API サービス利用規約に従います
 - 天気：[Open-Meteo.com](https://open-meteo.com/)（データは CC BY 4.0）。API キー不要・非商用は無料。天気パネルとアプリの設定（情報）に出典を表示しています
 
 ## ビルド方法

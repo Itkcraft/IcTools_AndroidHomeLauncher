@@ -46,6 +46,8 @@ interface TerminalHost {
     fun onHistoryChanged(history: List<String>)
     /** コマンドを1回実行した（ヒストリーパネルの時刻・回数用。v0.16.0〜） */
     fun onCommandRun(input: String) {}
+    /** YouTube の URL を動画パネルで流す。読めなければ false（v0.17.0〜） */
+    fun playVideo(url: String): Boolean = false
     fun favorites(): List<AppEntry>
     fun addFavorite(app: AppEntry)
     fun removeFavorite(app: AppEntry)
@@ -91,7 +93,7 @@ class TerminalSession(
             "memo", "memos", "clock", "calendar", "status", "network", "net", "favorites", "favs", "fav", "pad",
             "uninstall", "info", "new",
             "camera", "assist", "light", "ls", "cd", "pwd", "cp", "mv", "mkdir", "rm", "find",
-            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "heading", "hdg", "games", "game", "weather", "wx", "track", "trip", "dash", "eco", "?",
+            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "heading", "hdg", "games", "game", "weather", "wx", "track", "trip", "dash", "eco", "video", "yt", "?",
             "clear", "close", "exit", "version"
         )
 
@@ -192,6 +194,7 @@ class TerminalSession(
                 "games", "game" -> { host.openPanel(PanelIds.GAMES); return }
                 "weather", "wx" -> { host.openPanel(PanelIds.WEATHER); return }
                 "track" -> { host.openPanel(PanelIds.TRACK); return }
+                "video", "yt" -> { host.openPanel(PanelIds.VIDEO); return }
                 "trip" -> { print("usage: trip reset"); return }
                 "eco" -> { print(host.powerSaveStatus()); return }
                 "dash" -> { host.applyDashboard(); print("dashboard layout"); return }
@@ -257,6 +260,7 @@ class TerminalSession(
             "alarm" -> alarm(argument)
             "vol" -> volCommand(args)
             // 省電力モード（v0.14.1〜）：eco on / eco off / eco auto on / eco auto off
+            "video", "yt" -> if (host.playVideo(argument)) print("playing in video panel") else print("not a YouTube URL: $argument")
             "eco" -> when (argument.trim().lowercase().split(Regex("\\s+")).joinToString(" ")) {
                 "on" -> { host.setPowerSave(true); print("eco: manual on") }
                 "off" -> { host.setPowerSave(false); print("eco: manual off（auto の設定はそのまま）") }
