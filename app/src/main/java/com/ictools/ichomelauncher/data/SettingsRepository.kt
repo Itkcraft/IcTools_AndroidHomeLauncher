@@ -111,6 +111,17 @@ enum class SpeedScale(val id: String, val label: String, val fixedMax: Int?) {
     }
 }
 
+/** 画面の向き（v0.21.0〜。v0.20.0 までは「画面の回転」の ON/OFF だった） */
+enum class ScreenOrientation(val id: String, val label: String) {
+    AUTO("auto", "自動回転に従う"),
+    LANDSCAPE("landscape", "横に固定"),
+    PORTRAIT("portrait", "縦に固定");
+
+    companion object {
+        fun fromId(id: String?): ScreenOrientation? = entries.firstOrNull { it.id == id }
+    }
+}
+
 /** 画面のリフレッシュレート（v0.14.1〜。v0.13.0〜v0.14.0 は「高リフレッシュレート」の ON/OFF だった） */
 enum class RefreshRateMode(val id: String, val label: String) {
     SYSTEM("system", "端末に任せる"),
@@ -141,7 +152,7 @@ data class LauncherSettings(
     val assistMethod: AssistMethod = AssistMethod.AUTO,
     val snapEnabled: Boolean = false,             // グリッド（スナップ）モード
     val gridSizeDp: Int = DEFAULT_GRID_SIZE,      // グリッドの間隔（dp）
-    val rotationEnabled: Boolean = true,          // 横画面に対応する（OS の自動回転に従う）
+    val orientation: ScreenOrientation = ScreenOrientation.AUTO, // 画面の向き（v0.21.0〜）
     val scheduleDays: Int = DEFAULT_SCHEDULE_DAYS,
     val appearance: Appearance = Appearance(),
     val media: MediaSettings = MediaSettings(),
@@ -202,7 +213,8 @@ class SettingsRepository(private val context: Context) {
     private val keyAssistMethod = stringPreferencesKey("assist_method")
     private val keySnap = booleanPreferencesKey("snap_enabled")
     private val keyGridSize = intPreferencesKey("grid_size_dp")
-    private val keyRotation = booleanPreferencesKey("rotation_enabled")
+    private val keyRotation = booleanPreferencesKey("rotation_enabled")   // v0.20.0 までの設定（引き継ぎ用に読むだけ）
+    private val keyOrientation = stringPreferencesKey("screen_orientation")
     private val keyScheduleDays = intPreferencesKey("schedule_days")
     private val keyWireColor = intPreferencesKey("wire_color")
     private val keyAccentColor = intPreferencesKey("accent_color")
@@ -264,7 +276,9 @@ class SettingsRepository(private val context: Context) {
             assistMethod = AssistMethod.fromId(this[keyAssistMethod]) ?: AssistMethod.AUTO,
             snapEnabled = this[keySnap] ?: false,
             gridSizeDp = this[keyGridSize]?.takeIf { it in LauncherSettings.GRID_SIZE_OPTIONS } ?: LauncherSettings.DEFAULT_GRID_SIZE,
-            rotationEnabled = this[keyRotation] ?: true,
+            // 新しい設定が無ければ、前の「画面の回転」から引き継ぐ（ON → 自動、OFF → 縦に固定）
+            orientation = ScreenOrientation.fromId(this[keyOrientation])
+                ?: if (this[keyRotation] == false) ScreenOrientation.PORTRAIT else ScreenOrientation.AUTO,
             scheduleDays = days,
             appearance = appearance,
             media = media,
@@ -352,8 +366,8 @@ class SettingsRepository(private val context: Context) {
         context.ihlDataStore.edit { it[keyGridSize] = dp }
     }
 
-    suspend fun setRotationEnabled(enabled: Boolean) {
-        context.ihlDataStore.edit { it[keyRotation] = enabled }
+    suspend fun setOrientation(mode: ScreenOrientation) {
+        context.ihlDataStore.edit { it[keyOrientation] = mode.id }
     }
 
     suspend fun setAssistMethod(method: AssistMethod) {

@@ -4,6 +4,7 @@ import com.ictools.ichomelauncher.data.RefreshRateMode
 import android.content.Intent
 import android.widget.Toast
 import android.content.pm.ActivityInfo
+import com.ictools.ichomelauncher.data.ScreenOrientation
 import android.graphics.Color
 import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
@@ -89,14 +90,17 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 画面の回転：ON なら端末の自動回転に従う（回転ロック中はその向き）、OFF なら縦固定
+        // 画面の向き（v0.21.0〜）：
+        //  自動 → 端末の自動回転に従う（回転ロック中はその向き）
+        //  横に固定 → 回転ロック中でも横。センサーで左右どちらの横にもなる（スタンドの向きに合わせられる）
+        //  縦に固定 → 縦
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.settings.map { it.rotationEnabled }.distinctUntilChanged().collect { enabled ->
-                    requestedOrientation = if (enabled) {
-                        ActivityInfo.SCREEN_ORIENTATION_USER
-                    } else {
-                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                viewModel.settings.map { it.orientation }.distinctUntilChanged().collect { mode ->
+                    requestedOrientation = when (mode) {
+                        ScreenOrientation.AUTO -> ActivityInfo.SCREEN_ORIENTATION_USER
+                        ScreenOrientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        ScreenOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                     }
                 }
             }

@@ -62,6 +62,7 @@ object CommandHelp {
                 e("track", "軌跡パネル（走った道を線で描く。地図なし・北が上）", "track"),
                 e("video | yt [URL]", "動画パネル。YouTube の URL を付けるとパネルで流す", "video", "yt", insert = "video "),
                 e("trip reset", "速度メーターの最高速度・距離・時間と軌跡を 0 に", "trip", insert = "trip reset"),
+                e("rotate [auto|land|port|toggle]", "画面の向き。引数なしで今の状態。land＝横に固定（回転ロック中でも）、port＝縦に固定、auto＝自動回転に従う、toggle＝横と縦を切り替え（rot でも可）", "rotate", insert = "rotate "),
                 e("eco [on|off|auto on|auto off]", "省電力モード。引数なしで今の状態。auto はバッテリーセーバーと連動", "eco", insert = "eco "),
                 e("dash", "ダッシュボード配置（ターミナル・速度・コンパス・時計を並べる）", "dash"),
                 e("hidden", "Hidden パネル（隠したアプリ。長押しで「隠すのをやめる」）", "hidden"),

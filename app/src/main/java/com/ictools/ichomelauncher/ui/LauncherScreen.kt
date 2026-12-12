@@ -348,7 +348,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setSnap = { vm.setSnap(it) },
                     setGridSize = { vm.setGridSize(it) },
                     alignAllToGrid = vm::alignAllToGrid,
-                    setRotationEnabled = { vm.setRotationEnabled(it) },
+                    setOrientation = { vm.setOrientation(it) },
                     applyDashboard = vm::applyDashboard,
                     setFavoritesCategoryTabs = { vm.setFavoritesCategoryTabs(it) },
                     setDrawerCategoryTabs = { vm.setDrawerCategoryTabs(it) },

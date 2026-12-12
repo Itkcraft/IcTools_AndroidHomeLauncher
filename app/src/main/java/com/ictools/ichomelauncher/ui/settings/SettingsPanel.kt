@@ -53,6 +53,7 @@ import com.ictools.ichomelauncher.data.UiSoundStream
 import com.ictools.ichomelauncher.data.AssistMethod
 import com.ictools.ichomelauncher.data.LauncherSettings
 import com.ictools.ichomelauncher.data.LayoutPreset
+import com.ictools.ichomelauncher.data.ScreenOrientation
 import com.ictools.ichomelauncher.data.CarMode
 import com.ictools.ichomelauncher.data.MediaSettings
 import com.ictools.ichomelauncher.data.PanelShapeType
@@ -95,7 +96,7 @@ class SettingsActions(
     val setSnap: (Boolean) -> Unit,
     val setGridSize: (Int) -> Unit,
     val alignAllToGrid: () -> Unit,
-    val setRotationEnabled: (Boolean) -> Unit,
+    val setOrientation: (ScreenOrientation) -> Unit,
     val applyDashboard: () -> Unit,
     val setFavoritesCategoryTabs: (Boolean) -> Unit,
     val setDrawerCategoryTabs: (Boolean) -> Unit = {},   // v0.19.0〜
@@ -423,10 +424,13 @@ private fun ColumnScope.PanelsTab(
     WireButton("今のパネルをグリッドに揃える", onClick = actions.alignAllToGrid)
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("画面の回転（横画面）", Modifier.weight(1f))
-        ToggleButton(settings.rotationEnabled) { actions.setRotationEnabled(it) }
+        Text("画面の向き", Modifier.weight(1f))
+        OptionDropdown(settings.orientation.label, ScreenOrientation.entries.map { it.label to it }) { actions.setOrientation(it) }
     }
-    Text("ON：端末の自動回転に従う（縦と横で配置は別々に保存。初めての向きはもう一方の配置を引き継ぐ）／OFF：縦画面に固定", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+    Text(
+        "自動回転に従う：端末の自動回転のとおり（回転ロック中はその向きのまま）／横に固定：回転ロック中でも横（スマホの向きで左右どちらの横にもなる）／縦に固定。縦と横で配置は別々に保存し、初めての向きはもう一方の配置を引き継ぐ",
+        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+    )
     Spacer(Modifier.height(10.dp))
     WireButton("パネル配置をリセット（今の向き）", onClick = actions.resetLayout)
     Spacer(Modifier.height(6.dp))

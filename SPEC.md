@@ -266,6 +266,7 @@ data class PanelState(
 | `open_hidden` | Hidden パネルを開く（v0.18.0、71章） |
 | `open_drives` | Drives パネルを開く（v0.20.0、76章） |
 | `open_widgets` | Widgets パネルを開く（v0.20.0、78章） |
+| `rotate_toggle` / `rotate_landscape` / `rotate_portrait` / `rotate_auto` | 画面の向きを変える（v0.21.0、79章） |
 | `layout_dash` | ダッシュボード配置にする（v0.11.0、45章） |
 | `close_focused` | フォーカス中のパネルを閉じる |
 | `close_all` | すべてのパネルを閉じる |
@@ -326,6 +327,7 @@ data class PanelState(
 | `hidden` | Hidden パネル（隠したアプリ）を開く（v0.18.0、71章） |
 | `drives` | Drives パネル（ドライブ記録）を開く（v0.20.0、76章） |
 | `widgets` | Widgets パネル（ウィジェットの追加・管理）を開く（v0.20.0、78章） |
+| `rotate`（`rot`） `[auto|land|port|toggle]` | 画面の向き。引数なしで今の状態（v0.21.0、79章） |
 | `video` / `yt` `[URL]` | 動画パネルを開く。URL を付けるとパネルで流す（v0.17.0、68章） |
 | `trip reset` | 速度メーターの最高速度・距離・時間と軌跡を 0 に（v0.11.0、軌跡は v0.14.0） |
 | `weather` / `wx` | 天気パネル（v0.14.0） |
@@ -676,7 +678,7 @@ com.ictools.ichomelauncher
 - ターミナルの入力の全角スペースは半角スペースとして扱う（日本語入力のまま `alias　地図＝マップ` などと打てる）
 
 ## 39. 横画面対応（v0.7.0）
-- 設定「画面の回転（横画面）」（既定 ON）
+- 設定「画面の回転（横画面）」（既定 ON）→ v0.21.0 から「画面の向き」の 3 択（79章）
   - ON：`SCREEN_ORIENTATION_USER`。端末の自動回転に従い、回転ロック中はロックされた向きのまま
   - OFF：`SCREEN_ORIENTATION_PORTRAIT`（縦固定）
 - パネル配置（位置・サイズ・開閉・重なり順・固定）は縦と横で別々に保存する
@@ -1003,3 +1005,12 @@ com.ictools.ichomelauncher
 - 追加：`AppWidgetHost`（ホスト番号 0x1C7）で ID を取り、`bindAppWidgetIdIfAllowed`。できなければ OS の許可画面（`ACTION_APPWIDGET_BIND`）。設定画面があるもの（設定を省けるものを除く）は設定画面を開き、OK で置く・キャンセルで取りやめ。外から開けない設定画面は OS に開いてもらい、そのまま置く
 - 1 個＝1 パネル（`widget:<ID>`）。パネルの大きさを `updateAppWidgetSize` で伝える。× は閉じるだけ。提供元が消えたものは「使えなくなりました」と削除ボタンを出す
 - 置いたウィジェットの一覧は `widgets` に保存。20 個まで。IHL が画面に出ている間だけ更新を受け取る（`startListening` / `stopListening`）
+
+## 79. 画面の向き（v0.21.0）
+- 設定 → パネル「画面の向き」（`screen_orientation`）：自動回転に従う（`auto`、既定）／横に固定（`landscape`）／縦に固定（`portrait`）
+  - 自動：`SCREEN_ORIENTATION_USER`（回転ロック中はその向きのまま）
+  - 横に固定：`SCREEN_ORIENTATION_SENSOR_LANDSCAPE`。回転ロック中でも横になり、左右どちらの横向きかはセンサーで決まる（スタンドの向きに合わせられる）
+  - 縦に固定：`SCREEN_ORIENTATION_PORTRAIT`
+  - v0.20.0 までの「画面の回転」（`rotation_enabled`）から引き継ぐ：ON → 自動、OFF → 縦に固定
+- ターミナル `rotate`（`rot`）：引数なしで今の状態、`auto` / `land`（`landscape`・`l`）/ `port`（`portrait`・`p`）/ `toggle`（`t`）
+- ジェスチャー（画面・Pad のどちらにも割り当てられる）：`rotate_toggle`（横に固定 ⇔ 縦に固定。自動のときは今の向きと逆の固定にする）・`rotate_landscape`・`rotate_portrait`・`rotate_auto`。実行するとトーストで新しい向きを出す

@@ -72,6 +72,10 @@ enum class GestureAction(val id: String, val label: String) {
     OPEN_DRIVES("open_drives", "open drives"),
     OPEN_WIDGETS("open_widgets", "open widgets"),
     LAYOUT_DASH("layout_dash", "dashboard layout"),
+    ROTATE_TOGGLE("rotate_toggle", "rotate: landscape/portrait"),   // v0.21.0〜 横に固定 ⇔ 縦に固定
+    ROTATE_LANDSCAPE("rotate_landscape", "rotate: landscape"),
+    ROTATE_PORTRAIT("rotate_portrait", "rotate: portrait"),
+    ROTATE_AUTO("rotate_auto", "rotate: auto"),
     LAYOUT_NEXT_PRESET("layout_next_preset", "next preset"),
     MEDIA_PLAY_PAUSE("media_play_pause", "media play/pause"),
     MEDIA_NEXT("media_next", "media next"),

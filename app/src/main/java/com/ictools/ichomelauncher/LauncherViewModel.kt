@@ -1,6 +1,7 @@
 package com.ictools.ichomelauncher
 
 import com.ictools.ichomelauncher.data.RefreshRateMode
+import com.ictools.ichomelauncher.data.ScreenOrientation
 import android.os.PowerManager
 import android.os.Build
 import android.content.IntentFilter
@@ -433,6 +434,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         override fun setPowerSave(on: Boolean) { this@LauncherViewModel.setPowerSave(on) }
         override fun setPowerSaveAuto(on: Boolean) { this@LauncherViewModel.setPowerSaveAuto(on) }
+        override fun rotate(mode: String?): String = this@LauncherViewModel.rotate(mode)
         override fun closePanel(id: String) = this@LauncherViewModel.closePanel(id)
         override fun memos() = _memos.value.values.toList()
         override fun newMemo(text: String) = this@LauncherViewModel.newMemo(text)
@@ -1108,6 +1110,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.OPEN_WIDGETS -> openPanel(PanelIds.WIDGETS)
             GestureAction.LAYOUT_DASH -> applyDashboard()
             GestureAction.LAYOUT_NEXT_PRESET -> showToast(applyNextPreset())
+            GestureAction.ROTATE_TOGGLE -> showToast(rotate("toggle"))
+            GestureAction.ROTATE_LANDSCAPE -> showToast(rotate("landscape"))
+            GestureAction.ROTATE_PORTRAIT -> showToast(rotate("portrait"))
+            GestureAction.ROTATE_AUTO -> showToast(rotate("auto"))
             GestureAction.MEDIA_PLAY_PAUSE -> mediaRepository.playPause()
             GestureAction.MEDIA_NEXT -> mediaRepository.next()
             GestureAction.MEDIA_PREVIOUS -> mediaRepository.previous()
@@ -1146,7 +1152,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setSnap(enabled: Boolean) = viewModelScope.launch { settingsRepository.setSnap(enabled) }
     fun setGridSize(dp: Int) = viewModelScope.launch { settingsRepository.setGridSize(dp) }
-    fun setRotationEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepository.setRotationEnabled(enabled) }
+    fun setOrientation(mode: ScreenOrientation) = viewModelScope.launch { settingsRepository.setOrientation(mode) }
+
+    /**
+     * 画面の向きを変える（ジェスチャー・Pad・rotate コマンドから。v0.21.0〜）。
+     * mode：auto / landscape / portrait / toggle（横に固定 ⇔ 縦に固定。自動のときは今の向きと逆の固定にする）、null なら今の状態を返すだけ
+     */
+    fun rotate(mode: String?): String {
+        val current = rawSettings.value.orientation
+        val next = when (mode) {
+            null -> return "rotate: ${current.id}（${current.label}）"
+            "auto" -> ScreenOrientation.AUTO
+            "landscape" -> ScreenOrientation.LANDSCAPE
+            "portrait" -> ScreenOrientation.PORTRAIT
+            "toggle" -> when (current) {
+                ScreenOrientation.LANDSCAPE -> ScreenOrientation.PORTRAIT
+                ScreenOrientation.PORTRAIT -> ScreenOrientation.LANDSCAPE
+                ScreenOrientation.AUTO -> if (landscape) ScreenOrientation.PORTRAIT else ScreenOrientation.LANDSCAPE
+            }
+            else -> return "usage: rotate [auto|land|port|toggle]"
+        }
+        setOrientation(next)
+        return "rotate: ${next.id}（${next.label}）"
+    }
 
     fun toggleFavoritesGrid() = viewModelScope.launch {
         settingsRepository.setFavoritesGrid(!settings.value.favoritesGrid)
