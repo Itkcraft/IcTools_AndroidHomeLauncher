@@ -373,7 +373,7 @@ private fun NotificationsTab(records: List<NotificationRecord>, onOpen: (Notific
             }
     }
     // 開いている（中身を広げた）まとまり
-    var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var expanded by remember { mutableStateOf(listOf<String>()) }
     LazyColumn(Modifier.fillMaxSize()) {
         sections.forEach { section ->
             item(key = "h-${section.key}") { DayHeader(section.label) }
