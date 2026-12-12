@@ -44,6 +44,8 @@ interface TerminalHost {
     fun openMemo(memo: Memo)
     fun deleteMemo(memo: Memo)
     fun onHistoryChanged(history: List<String>)
+    /** コマンドを1回実行した（ヒストリーパネルの時刻・回数用。v0.16.0〜） */
+    fun onCommandRun(input: String) {}
     fun favorites(): List<AppEntry>
     fun addFavorite(app: AppEntry)
     fun removeFavorite(app: AppEntry)
@@ -169,6 +171,7 @@ class TerminalSession(
         if (history.lastOrNull() != input) history.add(input)
         if (history.size > MAX_HISTORY) history.removeRange(0, history.size - MAX_HISTORY)
         host.onHistoryChanged(history.toList())
+        host.onCommandRun(input)
 
         // 1 語目が短縮コマンドなら置き換える（1 段だけ）
         val expanded = expandAlias(input)

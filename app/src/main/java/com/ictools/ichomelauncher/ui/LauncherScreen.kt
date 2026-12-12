@@ -367,13 +367,17 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             val apps by vm.apps.collectAsStateWithLifecycle()
             val launchHistory by vm.launchHistory.collectAsStateWithLifecycle()
             val notifications by vm.notifications.collectAsStateWithLifecycle()
+            val launchLog by vm.launchLog.collectAsStateWithLifecycle()
+            val commandLog by vm.commandLog.collectAsStateWithLifecycle()
             HistoryPanel(
                 data = HistoryData(
                     launches = launchHistory,
                     apps = apps,
                     commands = vm.terminal.history.toList(),
                     notifications = notifications,
-                    hasNotificationAccess = permissions.notificationAccess
+                    hasNotificationAccess = permissions.notificationAccess,
+                    launchLog = launchLog,
+                    commandLog = commandLog
                 ),
                 actions = HistoryActions(
                     launchApp = { vm.launchApp(it) },

@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ictools.ichomelauncher.ui.common.swipeToSwitch
 import com.ictools.ichomelauncher.ui.terminal.CommandHelp
 import com.ictools.ichomelauncher.ui.terminal.HelpEntry
 import com.ictools.ichomelauncher.ui.theme.IhlColors
@@ -88,7 +89,15 @@ fun HelpPanel(onInsert: (String) -> Unit) {
             }
         }
         // ---- コマンド一覧 ----
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        // 検索していない間は左右のスワイプでもカテゴリを切り替える（v0.16.0〜）
+        LazyColumn(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .swipeToSwitch(enabled = query.isBlank()) { step ->
+                    tab = ((tab + step) % sections.size + sections.size) % sections.size
+                }
+        ) {
             items(entries) { e ->
                 Column(
                     Modifier

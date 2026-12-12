@@ -1,6 +1,7 @@
 package com.ictools.ichomelauncher.ui.calendar
 
 import com.ictools.ichomelauncher.ui.common.rememberIsStarted
+import com.ictools.ichomelauncher.ui.common.swipeToSwitch
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -109,6 +110,8 @@ fun CalendarPanel(
             )
             Text(">", color = IhlColors.Accent, modifier = Modifier.clickable { monthOffset++ }.padding(8.dp))
         }
+        // 曜日とマスの上で左右にスワイプすると前後の月へ（v0.16.0〜）
+        Column(Modifier.fillMaxWidth().swipeToSwitch { step -> monthOffset += step }) {
         // ---- 曜日の見出し ----
         val firstDow = monthStart.firstDayOfWeek
         Row(Modifier.fillMaxWidth()) {
@@ -153,6 +156,7 @@ fun CalendarPanel(
                     }
                 }
             }
+        }
         }
     }
     // 予定の部分（選んだ日の予定・権限の案内）

@@ -1,5 +1,8 @@
 package com.ictools.ichomelauncher.ui.settings
 
+import com.ictools.ichomelauncher.ui.common.SlideTabContent
+import com.ictools.ichomelauncher.ui.common.stepFrom
+import com.ictools.ichomelauncher.ui.common.swipeToSwitch
 import com.ictools.ichomelauncher.data.RefreshRateMode
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -141,15 +144,21 @@ fun SettingsPanel(
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(IhlColors.Line))
-        // タブごとにスクロール位置を分ける
-        key(tab) {
+        // タブごとにスクロール位置を分ける。左右のスワイプでもタブを切り替える（v0.16.0〜）
+        SlideTabContent(
+            target = tab,
+            order = SettingsTab.entries,
+            modifier = Modifier
+                .fillMaxSize()
+                .swipeToSwitch { step -> tab = SettingsTab.entries.stepFrom(tab, step) }
+        ) { t ->
             Column(
                 Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(start = 10.dp, top = 4.dp, end = 10.dp, bottom = 24.dp)
             ) {
-                when (tab) {
+                when (t) {
                     SettingsTab.DISPLAY -> DisplayTab(settings, blurAvailable, permissions, rates, actions, power)
                     SettingsTab.CONTROL -> ControlTab(settings, blurAvailable, permissions, rates, actions)
                     SettingsTab.SOUND -> SoundTab(settings, blurAvailable, permissions, rates, actions)

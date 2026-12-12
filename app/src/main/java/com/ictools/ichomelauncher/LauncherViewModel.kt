@@ -19,6 +19,8 @@ import com.ictools.ichomelauncher.data.CalendarEvent
 import com.ictools.ichomelauncher.data.CalendarRepository
 import com.ictools.ichomelauncher.data.HistoryRepository
 import com.ictools.ichomelauncher.data.LaunchRecord
+import com.ictools.ichomelauncher.data.LaunchEvent
+import com.ictools.ichomelauncher.data.CommandRecord
 import com.ictools.ichomelauncher.data.LauncherSettings
 import com.ictools.ichomelauncher.data.MediaInfo
 import com.ictools.ichomelauncher.data.MediaRepository
@@ -249,6 +251,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** アプリ起動履歴（新しい順） */
     val launchHistory: StateFlow<List<LaunchRecord>> = _launchHistory.asStateFlow()
 
+    private val _launchLog = MutableStateFlow<List<LaunchEvent>>(emptyList())
+
+    /** アプリを起動した記録（新しい順。回数を数える用。v0.16.0〜） */
+    val launchLog: StateFlow<List<LaunchEvent>> = _launchLog.asStateFlow()
+
+    private val _commandLog = MutableStateFlow<List<CommandRecord>>(emptyList())
+
+    /** 時刻つきのコマンド記録（新しい順。v0.16.0〜） */
+    val commandLog: StateFlow<List<CommandRecord>> = _commandLog.asStateFlow()
+
     /** 通知履歴（新しい順） */
     val notifications: StateFlow<List<NotificationRecord>> = notificationHistory.records
 
@@ -348,12 +360,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         override fun onHistoryChanged(history: List<String>) {
             viewModelScope.launch { historyRepository.saveCommands(history) }
         }
+        override fun onCommandRun(input: String) {
+            _commandLog.value = (listOf(CommandRecord(input, System.currentTimeMillis())) + _commandLog.value)
+                .take(HistoryRepository.MAX_COMMAND_LOG)
+            viewModelScope.launch { historyRepository.saveCommandLog(_commandLog.value) }
+        }
     }, fileShell, viewModelScope)
 
     init {
         viewModelScope.launch {
             terminal.restoreHistory(historyRepository.loadCommands())
             _launchHistory.value = historyRepository.loadLaunches()
+            _launchLog.value = historyRepository.loadLaunchLog()
+            _commandLog.value = historyRepository.loadCommandLog()
             _favoriteKeys.value = favoritesRepository.load()
             _favoriteGroups.value = favoritesRepository.loadGroups()
             aliases = aliasRepository.load()
@@ -908,14 +927,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             // 同じアプリは最新の1件だけ残す
             _launchHistory.value = (listOf(record) + _launchHistory.value.filterNot { it.appKey == app.key })
                 .take(HistoryRepository.MAX_LAUNCHES)
-            viewModelScope.launch { historyRepository.saveLaunches(_launchHistory.value) }
+            // 回数を数えるための記録（1回ごと）
+            _launchLog.value = (listOf(LaunchEvent(app.key, record.time)) + _launchLog.value)
+                .take(HistoryRepository.MAX_LAUNCH_EVENTS)
+            viewModelScope.launch {
+                historyRepository.saveLaunches(_launchHistory.value)
+                historyRepository.saveLaunchLog(_launchLog.value)
+            }
         }
         return ok
     }
 
     fun clearLaunchHistory() {
         _launchHistory.value = emptyList()
-        viewModelScope.launch { historyRepository.saveLaunches(emptyList()) }
+        _launchLog.value = emptyList()
+        viewModelScope.launch {
+            historyRepository.saveLaunches(emptyList())
+            historyRepository.saveLaunchLog(emptyList())
+        }
     }
 
     /** ターミナルを開いてコマンドを実行する（履歴パネルから） */
@@ -924,7 +953,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         terminal.execute(command)
     }
 
-    fun clearCommandHistory() = terminal.clearHistory()
+    fun clearCommandHistory() {
+        terminal.clearHistory()
+        _commandLog.value = emptyList()
+        viewModelScope.launch { historyRepository.saveCommandLog(emptyList()) }
+    }
 
     /** 通知を開く（元の通知の操作が使えなければアプリを起動） */
     fun openNotification(record: NotificationRecord) {

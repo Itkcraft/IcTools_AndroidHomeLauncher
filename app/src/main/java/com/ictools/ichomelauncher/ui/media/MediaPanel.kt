@@ -1,5 +1,8 @@
 package com.ictools.ichomelauncher.ui.media
 
+import com.ictools.ichomelauncher.ui.common.SlideTabContent
+import com.ictools.ichomelauncher.ui.common.stepFrom
+import com.ictools.ichomelauncher.ui.common.swipeToSwitch
 import com.ictools.ichomelauncher.ui.common.rememberIsStarted
 import android.Manifest
 import android.os.SystemClock
@@ -295,10 +298,20 @@ private fun ColumnScope.MediaTabs(state: MediaPanelState, media: MediaInfo?, act
         }
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(IhlColors.Line))
-    Box(Modifier.weight(1f).fillMaxWidth()) {
-        when (current) {
-            MediaTab.QUEUE -> QueueView(media, actions.skipToQueueItem)
-            MediaTab.EQ -> EqView(media, state.eq, actions)
+    // 左右のスワイプでも Queue / EQ を切り替える（v0.16.0〜。EQ のスライダーを動かしているときは反応しない）
+    SlideTabContent(
+        target = current,
+        order = tabs,
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .swipeToSwitch(enabled = tabs.size > 1) { step -> tab = tabs.stepFrom(current, step) }
+    ) { t ->
+        Box(Modifier.fillMaxSize()) {
+            when (t) {
+                MediaTab.QUEUE -> QueueView(media, actions.skipToQueueItem)
+                MediaTab.EQ -> EqView(media, state.eq, actions)
+            }
         }
     }
 }
