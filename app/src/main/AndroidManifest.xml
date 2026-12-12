@@ -102,11 +102,11 @@
             </intent-filter>
         </activity>
 
-        <!-- 共有メニューの「IHL で再生」：YouTube などから共有された URL を動画パネルで流す（v0.17.0〜） -->
+        <!-- 共有メニューの「IHL で開く」：共有された URL を、YouTube なら動画パネル、ほかは Web パネルで開く（v0.17.0〜、v0.18.0 で Web も） -->
         <activity
             android:name=".ShareToVideoActivity"
             android:exported="true"
-            android:label="IHL で再生"
+            android:label="IHL で開く"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">

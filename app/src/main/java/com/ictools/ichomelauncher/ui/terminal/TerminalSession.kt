@@ -48,6 +48,13 @@ interface TerminalHost {
     fun onCommandRun(input: String) {}
     /** YouTube の URL を動画パネルで流す。読めなければ false（v0.17.0〜） */
     fun playVideo(url: String): Boolean = false
+    /** 画面プリセット（v0.18.0〜）。戻り値は表示するメッセージ */
+    fun presetNames(): List<String> = emptyList()
+    fun savePreset(name: String): String = "not supported"
+    fun applyPreset(name: String): String = "not supported"
+    fun deletePreset(name: String): String = "not supported"
+    /** Web パネルで URL を開く。読めなければ false（v0.18.0〜） */
+    fun openWeb(url: String): Boolean = false
     fun favorites(): List<AppEntry>
     fun addFavorite(app: AppEntry)
     fun removeFavorite(app: AppEntry)
@@ -93,7 +100,7 @@ class TerminalSession(
             "memo", "memos", "clock", "calendar", "status", "network", "net", "favorites", "favs", "fav", "pad",
             "uninstall", "info", "new",
             "camera", "assist", "light", "ls", "cd", "pwd", "cp", "mv", "mkdir", "rm", "find",
-            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "heading", "hdg", "games", "game", "weather", "wx", "track", "trip", "dash", "eco", "video", "yt", "?",
+            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "heading", "hdg", "games", "game", "weather", "wx", "track", "trip", "dash", "eco", "video", "yt", "preset", "web", "?",
             "clear", "close", "exit", "version"
         )
 
@@ -187,7 +194,7 @@ class TerminalSession(
                 "?" -> { host.openPanel(PanelIds.HELP); return }
                 "sound" -> { host.openPanel(PanelIds.SOUND); return }
                 "pattern" -> { host.openPanel(PanelIds.PATTERN); return }
-                "html" -> { host.openPanel(PanelIds.HTML); return }
+                "web", "html" -> { host.openPanel(PanelIds.HTML); return }
                 "compass" -> { host.openPanel(PanelIds.COMPASS); return }
                 "speed", "spd" -> { host.openPanel(PanelIds.SPEED); return }
                 "heading", "hdg" -> { host.openPanel(PanelIds.HEADING); return }
@@ -198,6 +205,12 @@ class TerminalSession(
                 "trip" -> { print("usage: trip reset"); return }
                 "eco" -> { print(host.powerSaveStatus()); return }
                 "dash" -> { host.applyDashboard(); print("dashboard layout"); return }
+                "preset" -> {
+                    val names = host.presetNames()
+                    if (names.isEmpty()) print("no presets. preset save <name> で今の配置を保存")
+                    else names.forEach { print("  $it") }
+                    return
+                }
                 "alias" -> { listAliases(); return }
                 "vol" -> { showVolumes(); return }
                 "bright" -> { showBrightness(); return }
@@ -261,6 +274,19 @@ class TerminalSession(
             "vol" -> volCommand(args)
             // 省電力モード（v0.14.1〜）：eco on / eco off / eco auto on / eco auto off
             "video", "yt" -> if (host.playVideo(argument)) print("playing in video panel") else print("not a YouTube URL: $argument")
+            "preset" -> {
+                // preset save <名前> ／ preset rm <名前> ／ preset <名前>（呼び出し）
+                val sub = argument.substringBefore(' ').lowercase()
+                val rest = argument.substringAfter(' ', "").trim()
+                when {
+                    sub == "save" && rest.isNotEmpty() -> print(host.savePreset(rest))
+                    sub == "save" -> print("usage: preset save <name>")
+                    (sub == "rm" || sub == "del") && rest.isNotEmpty() -> print(host.deletePreset(rest))
+                    sub == "rm" || sub == "del" -> print("usage: preset rm <name>")
+                    else -> print(host.applyPreset(argument))
+                }
+            }
+            "web", "html" -> if (host.openWeb(argument)) print("opened in web panel") else print("not a web address: $argument")
             "eco" -> when (argument.trim().lowercase().split(Regex("\\s+")).joinToString(" ")) {
                 "on" -> { host.setPowerSave(true); print("eco: manual on") }
                 "off" -> { host.setPowerSave(false); print("eco: manual off（auto の設定はそのまま）") }

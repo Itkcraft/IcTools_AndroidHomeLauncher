@@ -8,8 +8,6 @@ import android.content.BroadcastReceiver
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
-import android.os.VibrationEffect
-import android.os.VibratorManager
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -22,6 +20,11 @@ import com.ictools.ichomelauncher.data.LaunchRecord
 import com.ictools.ichomelauncher.data.LaunchEvent
 import com.ictools.ichomelauncher.data.CommandRecord
 import com.ictools.ichomelauncher.data.RecentVideo
+import com.ictools.ichomelauncher.data.LayoutPreset
+import com.ictools.ichomelauncher.data.WebBookmark
+import com.ictools.ichomelauncher.data.WebLibrary
+import com.ictools.ichomelauncher.data.WebRepository
+import com.ictools.ichomelauncher.data.PresetRepository
 import com.ictools.ichomelauncher.data.VideoRef
 import com.ictools.ichomelauncher.data.VideoRepository
 import com.ictools.ichomelauncher.data.LauncherSettings
@@ -59,10 +62,6 @@ import com.ictools.ichomelauncher.data.UiSounds
 import com.ictools.ichomelauncher.data.VisualizerHub
 import com.ictools.ichomelauncher.data.WeatherRepository
 import com.ictools.ichomelauncher.data.WeatherState
-import com.ictools.ichomelauncher.data.HtmlAddResult
-import com.ictools.ichomelauncher.data.HtmlEntry
-import com.ictools.ichomelauncher.data.HtmlLibrary
-import com.ictools.ichomelauncher.data.HtmlRepository
 import com.ictools.ichomelauncher.data.SoundController
 import com.ictools.ichomelauncher.data.MediaSettings
 import com.ictools.ichomelauncher.data.NetworkMonitor
@@ -92,6 +91,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -141,7 +141,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val audioEffects = AudioEffects.get(application)
     private val fileShell = FileShell(application)
     private val aliasRepository = AliasRepository(application)
-    private val htmlRepository = HtmlRepository(application)
+    private val webRepository = WebRepository(application)
     private val categoryRepository = CategoryRepository(application)
 
     private val _categories = MutableStateFlow(CategoryData())
@@ -149,15 +149,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** アプリの種類の設定（個別の変更と、自分で作った種類） */
     val categories: StateFlow<CategoryData> = _categories.asStateFlow()
 
-    private val _htmlLibrary = MutableStateFlow(HtmlLibrary())
+    // ---- Web パネル（v0.18.0〜。v0.17.0 までの HTML ビューアを作り変えた） ----
+    private val _webLibrary = MutableStateFlow(WebLibrary())
 
-    /** HTML ビューアの一覧と表示中のファイル */
-    val htmlLibrary: StateFlow<HtmlLibrary> = _htmlLibrary.asStateFlow()
+    /** Web パネルに登録したサイトと、最後に見ていたページ */
+    val webLibrary: StateFlow<WebLibrary> = _webLibrary.asStateFlow()
 
-    private val _htmlMessage = MutableStateFlow<String?>(null)
+    /** Web パネルで開いてほしい URL。seq は同じ URL をもう一度開くとき用 */
+    data class WebRequest(val url: String, val seq: Long)
 
-    /** HTML の追加に失敗したときなどのお知らせ */
-    val htmlMessage: StateFlow<String?> = _htmlMessage.asStateFlow()
+    private val _webRequest = MutableStateFlow<WebRequest?>(null)
+    val webRequest: StateFlow<WebRequest?> = _webRequest.asStateFlow()
+    private var webSeq = 0L
 
     /** 音量・明るさ */
     val sound = SoundController(application)
@@ -165,8 +168,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // ターミナルの短縮コマンド
     private var aliases: Map<String, String> = emptyMap()
 
-    /** インストール済みアプリ一覧 */
-    val apps: StateFlow<List<AppEntry>> = appRepository.apps
+    // 隠したアプリの AppEntry.key（v0.18.0〜）
+    private val _hiddenKeys = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * インストール済みアプリ一覧（隠したアプリは除く。v0.18.0〜）。
+     * ドロワー・お気に入り・ターミナル・ヒストリー・ゲームパネルはこれを使うので、隠したアプリはどこにも出ない
+     */
+    val apps: StateFlow<List<AppEntry>> = combine(appRepository.apps, _hiddenKeys) { list, hidden ->
+        if (hidden.isEmpty()) list else list.filterNot { it.key in hidden }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, appRepository.apps.value)
+
+    /** 隠したアプリ（ドロワーの一番下の「隠したアプリ」に出す） */
+    val hiddenApps: StateFlow<List<AppEntry>> = combine(appRepository.apps, _hiddenKeys) { list, hidden ->
+        list.filter { it.key in hidden }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** アプリを隠す／隠すのをやめる */
+    fun setAppHidden(app: AppEntry, hidden: Boolean) {
+        val next = if (hidden) _hiddenKeys.value + app.key else _hiddenKeys.value - app.key
+        _hiddenKeys.value = next
+        viewModelScope.launch { favoritesRepository.saveHidden(next) }
+    }
 
     /** 保存されている設定そのもの（設定パネル用。省電力モードで止めているものも元の値のまま） */
     val rawSettings: StateFlow<LauncherSettings> = settingsRepository.settings
@@ -280,6 +303,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val videoRequest: StateFlow<VideoRequest?> = _videoRequest.asStateFlow()
     private var videoSeq = 0L
 
+    // ---- 画面プリセット（v0.18.0〜） ----
+    private val presetRepository = PresetRepository(application)
+    private val _presets = MutableStateFlow<List<LayoutPreset>>(emptyList())
+
+    /** 保存した画面プリセット（保存した順） */
+    val presets: StateFlow<List<LayoutPreset>> = _presets.asStateFlow()
+
+    /** 最後に呼び出したプリセット名（ジェスチャーの「次のプリセット」用） */
+    private var lastPresetName: String? = null
+
     /** 通知履歴（新しい順） */
     val notifications: StateFlow<List<NotificationRecord>> = notificationHistory.records
 
@@ -317,7 +350,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** 新しいアプリ（インストールから一定期間内で、まだ IHL から起動していないもの。新しい順） */
     val newApps: StateFlow<List<AppEntry>> by lazy {
-        combine(appRepository.apps, _launchHistory) { list, history ->
+        combine(apps, _launchHistory) { list, history ->
             val launchedAt = history.associate { it.appKey to it.time }
             val since = System.currentTimeMillis() - NEW_APP_DAYS * 24L * 60 * 60 * 1000
             list.filter { a ->
@@ -354,10 +387,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         override fun sound() = this@LauncherViewModel.sound
         override fun requestWriteSettings() = this@LauncherViewModel.requestWriteSettings()
-        override fun apps() = appRepository.apps.value
+        override fun apps() = apps.value
         override fun launchApp(app: AppEntry) = this@LauncherViewModel.launchApp(app)
         override fun openPanel(id: String) = this@LauncherViewModel.openPanel(id)
         override fun applyDashboard() = this@LauncherViewModel.applyDashboard()
+        override fun presetNames(): List<String> = _presets.value.map { it.name }
+        override fun savePreset(name: String): String = this@LauncherViewModel.savePreset(name)
+        override fun applyPreset(name: String): String = this@LauncherViewModel.applyPreset(name)
+        override fun deletePreset(name: String): String = this@LauncherViewModel.deletePreset(name)
+        override fun openWeb(url: String): Boolean = this@LauncherViewModel.openWeb(url)
         override fun resetTrip() = this@LauncherViewModel.resetTrip()
         override fun powerSaveStatus(): String {
             val raw = rawSettings.value
@@ -396,10 +434,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             // 動画パネル：最後の動画を頭出しだけしておく（勝手には流さない）
             _recentVideos.value = videoRepository.loadRecent()
             _recentVideos.value.firstOrNull()?.let { _videoRequest.value = VideoRequest(it.ref, false, ++videoSeq) }
+            _presets.value = presetRepository.load()
             _favoriteKeys.value = favoritesRepository.load()
             _favoriteGroups.value = favoritesRepository.loadGroups()
+            _hiddenKeys.value = favoritesRepository.loadHidden()
             aliases = aliasRepository.load()
-            _htmlLibrary.value = htmlRepository.load()
+            _webLibrary.value = webRepository.load()
             _categories.value = categoryRepository.load()
         }
         mediaRepository.start()
@@ -897,6 +937,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.OPEN_TRACK -> openPanel(PanelIds.TRACK)
             GestureAction.OPEN_VIDEO -> openPanel(PanelIds.VIDEO)
             GestureAction.LAYOUT_DASH -> applyDashboard()
+            GestureAction.LAYOUT_NEXT_PRESET -> showToast(applyNextPreset())
             GestureAction.MEDIA_PLAY_PAUSE -> mediaRepository.playPause()
             GestureAction.MEDIA_NEXT -> mediaRepository.next()
             GestureAction.MEDIA_PREVIOUS -> mediaRepository.previous()
@@ -986,6 +1027,115 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return true
     }
 
+    // ---- 画面プリセット ----
+
+    /** プリセット名を整える（前後の空白を取り、長すぎる分を切る）。空なら null */
+    private fun cleanPresetName(name: String): String? =
+        name.trim().take(PresetRepository.MAX_NAME).ifEmpty { null }
+
+    /**
+     * 今の配置をプリセットとして保存する。同じ名前があれば上書き。
+     * 戻り値は結果のメッセージ（ターミナル・設定の表示用）
+     */
+    fun savePreset(name: String): String {
+        if (!loaded) return "not ready"
+        val clean = cleanPresetName(name) ?: return "name is empty"
+        val list = _presets.value
+        val exists = list.any { it.name == clean }
+        if (!exists && list.size >= PresetRepository.MAX_PRESETS) return "too many presets (max ${PresetRepository.MAX_PRESETS})"
+        val preset = LayoutPreset(
+            name = clean,
+            landscape = landscape,
+            screenWidthDp = screenWidth,
+            screenHeightDp = screenHeight,
+            panels = _panels.value,
+            savedAt = System.currentTimeMillis()
+        )
+        // 上書きのときは元の順番の場所に置く
+        _presets.value = if (exists) list.map { if (it.name == clean) preset else it } else list + preset
+        lastPresetName = clean
+        savePresets()
+        return if (exists) "preset updated: $clean" else "preset saved: $clean"
+    }
+
+    /**
+     * プリセットを呼び出す。プリセットにあるパネルはその位置・サイズ・開閉・固定にし、
+     * プリセットに無いパネル（後から作ったメモなど）は閉じる。消したメモはとばす。
+     * 保存したときと画面の大きさが違えば、位置とサイズを比率で合わせる。
+     */
+    fun applyPreset(name: String): String {
+        if (!loaded) return "not ready"
+        val preset = _presets.value.firstOrNull { it.name == name.trim() }
+            ?: _presets.value.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
+            ?: return "no such preset: ${name.trim()}"
+        val sx = if (preset.screenWidthDp > 0f && screenWidth > 0f) screenWidth / preset.screenWidthDp else 1f
+        val sy = if (preset.screenHeightDp > 0f && screenHeight > 0f) screenHeight / preset.screenHeightDp else 1f
+        val scaled = abs(sx - 1f) > 0.01f || abs(sy - 1f) > 0.01f
+        val byId = preset.panels.associateBy { it.id }
+        _panels.value = normalizeZ(_panels.value.map { p ->
+            val saved = byId[p.id] ?: return@map p.copy(isOpen = false)
+            clamp(
+                p.copy(
+                    xDp = saved.xDp * sx,
+                    yDp = saved.yDp * sy,
+                    widthDp = saved.widthDp * sx,
+                    heightDp = saved.heightDp * sy,
+                    isOpen = saved.isOpen,
+                    zOrder = saved.zOrder,
+                    positionLocked = saved.positionLocked,
+                    sizeLocked = saved.sizeLocked
+                )
+            )
+        })
+        lastPresetName = preset.name
+        persist()
+        return if (scaled) "preset: ${preset.name} (resized to this screen)" else "preset: ${preset.name}"
+    }
+
+    /** プリセットを消す */
+    fun deletePreset(name: String): String {
+        val clean = name.trim()
+        val target = _presets.value.firstOrNull { it.name == clean } ?: return "no such preset: $clean"
+        _presets.value = _presets.value - target
+        if (lastPresetName == target.name) lastPresetName = null
+        savePresets()
+        return "preset deleted: ${target.name}"
+    }
+
+    /** プリセットの名前を変える。同じ名前が既にあれば変えない */
+    fun renamePreset(old: String, new: String): String {
+        val clean = cleanPresetName(new) ?: return "name is empty"
+        if (_presets.value.none { it.name == old }) return "no such preset: $old"
+        if (old != clean && _presets.value.any { it.name == clean }) return "already exists: $clean"
+        _presets.value = _presets.value.map { if (it.name == old) it.copy(name = clean) else it }
+        if (lastPresetName == old) lastPresetName = clean
+        savePresets()
+        return "renamed: $old -> $clean"
+    }
+
+    /**
+     * 次のプリセットを呼び出す（ジェスチャー用）。今の向きで保存したものを順番に回す。
+     * 今の向きのものが無ければ、全部の中で回す
+     */
+    fun applyNextPreset(): String {
+        val sameOrientation = _presets.value.filter { it.landscape == landscape }
+        val pool = sameOrientation.ifEmpty { _presets.value }
+        if (pool.isEmpty()) return "no presets"
+        val index = pool.indexOfFirst { it.name == lastPresetName }
+        val next = pool[(index + 1).mod(pool.size)]
+        return applyPreset(next.name)
+    }
+
+    /** 短いメッセージを画面の下に出す（ジェスチャーで呼び出したとき用） */
+    private fun showToast(text: String) {
+        android.widget.Toast.makeText(getApplication(), text, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun savePresets() {
+        val list = _presets.value
+        viewModelScope.launch { saveMutex.withLock { presetRepository.save(list) } }
+    }
+
     fun clearRecentVideos() {
         _recentVideos.value = emptyList()
         viewModelScope.launch { videoRepository.saveRecent(emptyList()) }
@@ -1021,7 +1171,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun openNotification(record: NotificationRecord) {
         val pi = notificationHistory.contentIntentOf(record)
         if (pi != null && runCatching { PendingIntents.send(app, pi) }.isSuccess) return
-        apps.value.firstOrNull { it.component.packageName == record.packageName }?.let { launchApp(it) }
+        // 隠したアプリの通知からも開けるように、隠す前の一覧から探す
+        appRepository.apps.value.firstOrNull { it.component.packageName == record.packageName }?.let { launchApp(it) }
     }
 
     fun clearNotifications() = notificationHistory.clear()
@@ -1128,53 +1279,51 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { categoryRepository.save(next) }
     }
 
-    // ---- HTML ビューア ----
+    // ---- Web パネル ----
 
-    /** ファイルピッカーで選んだ HTML を一覧に追加して表示する（同じファイルは追加し直さない） */
-    fun addHtml(uri: Uri) {
-        viewModelScope.launch {
-            when (val result = htmlRepository.prepare(uri)) {
-                is HtmlAddResult.Failed -> _htmlMessage.value = result.reason
-                is HtmlAddResult.Added -> {
-                    _htmlMessage.value = null
-                    val entry = result.entry
-                    val lib = _htmlLibrary.value
-                    val entries = if (lib.entries.any { it.uri == entry.uri }) lib.entries else lib.entries + entry
-                    saveHtml(HtmlLibrary(entries, entry.uri))
-                }
-            }
-        }
+    /** 文（URL・ホスト名・共有された文）を Web パネルで開く。URL にできなければ false */
+    fun openWeb(text: String): Boolean {
+        val url = WebRepository.normalize(text) ?: return false
+        _webRequest.value = WebRequest(url, ++webSeq)
+        openPanel(PanelIds.HTML)
+        return true
     }
 
-    suspend fun readHtml(entry: HtmlEntry): String? = htmlRepository.read(entry)
-
-    fun dismissHtmlMessage() {
-        _htmlMessage.value = null
+    /** サイトを登録する。失敗したら理由を返す（成功なら null） */
+    fun addWebBookmark(name: String, urlText: String): String? {
+        val url = WebRepository.normalize(urlText) ?: return "URL を読めませんでした"
+        val lib = _webLibrary.value
+        if (lib.bookmarks.any { it.url == url }) return "登録済みです"
+        if (lib.bookmarks.size >= WebRepository.MAX_BOOKMARKS) return "${WebRepository.MAX_BOOKMARKS} 件まで登録できます"
+        val bookmark = WebBookmark(id = System.currentTimeMillis().toString(36), name = name.trim().take(40), url = url)
+        saveWeb(lib.copy(bookmarks = lib.bookmarks + bookmark))
+        return null
     }
 
-    /** HTML ページからの振動（navigator.vibrate） */
-    fun vibrate(ms: Long) {
-        runCatching {
-            val vibrator = app.getSystemService(VibratorManager::class.java).defaultVibrator
-            vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
-        }
+    fun removeWebBookmark(id: String) {
+        val lib = _webLibrary.value
+        saveWeb(lib.copy(bookmarks = lib.bookmarks.filterNot { it.id == id }))
     }
 
-    fun selectHtml(uri: String) = saveHtml(_htmlLibrary.value.copy(selected = uri))
-
-    /** 一覧から削除する（表示中なら一覧の先頭に切り替え、読み取り許可も返す） */
-    fun removeHtml(entry: HtmlEntry) {
-        htmlRepository.release(entry)
-        val entries = _htmlLibrary.value.entries.filterNot { it.uri == entry.uri }
-        val selected = _htmlLibrary.value.selected.takeIf { it != entry.uri } ?: entries.firstOrNull()?.uri
-        saveHtml(HtmlLibrary(entries, selected))
+    /** 見ていたページを残す（次に開いたときに戻す） */
+    fun setWebLastUrl(url: String) {
+        if (_webLibrary.value.lastUrl == url) return
+        saveWeb(_webLibrary.value.copy(lastUrl = url))
     }
 
-    fun canReadHtml(entry: HtmlEntry): Boolean = htmlRepository.canRead(entry)
+    /** このサイトには位置情報を渡すと決めた（次から聞かない） */
+    fun allowWebLocation(origin: String) {
+        val lib = _webLibrary.value
+        if (origin in lib.allowedLocation) return
+        saveWeb(lib.copy(allowedLocation = lib.allowedLocation + origin))
+    }
 
-    private fun saveHtml(library: HtmlLibrary) {
-        _htmlLibrary.value = library
-        viewModelScope.launch { htmlRepository.save(library) }
+    /** 位置情報を渡したサイトを全部取り消す */
+    fun clearWebLocation() = saveWeb(_webLibrary.value.copy(allowedLocation = emptyList()))
+
+    private fun saveWeb(library: WebLibrary) {
+        _webLibrary.value = library
+        viewModelScope.launch { webRepository.save(library) }
     }
 
     /** ページ内のリンクなどを外部アプリで開く */

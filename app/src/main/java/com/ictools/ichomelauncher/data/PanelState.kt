@@ -23,7 +23,7 @@ object PanelIds {
     const val SOUND = "sound"
     const val HELP = "help"
     const val PATTERN = "pattern"
-    const val HTML = "html"
+    const val HTML = "html"         // v0.18.0〜 Web パネル（ID は配置を引き継ぐため HTML ビューアのまま）
     const val COMPASS = "compass"
     const val SPEED = "speed"
     const val HEADING = "heading"   // 帯状の方位計（FPS ゲーム風、v0.12.0〜）
@@ -59,7 +59,7 @@ object PanelIds {
         SOUND -> "Sound"
         HELP -> "Help"
         PATTERN -> "Pattern"
-        HTML -> "HTML"
+        HTML -> "Web"
         COMPASS -> "Compass"
         SPEED -> "Speed"
         HEADING -> "Heading"

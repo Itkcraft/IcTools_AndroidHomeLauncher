@@ -43,9 +43,10 @@ import com.ictools.ichomelauncher.ui.drawer.DrawerActions
 import com.ictools.ichomelauncher.ui.drawer.DrawerPanel
 import com.ictools.ichomelauncher.ui.pad.PadPanel
 import com.ictools.ichomelauncher.ui.pattern.PatternPanel
-import com.ictools.ichomelauncher.ui.html.HtmlActions
-import com.ictools.ichomelauncher.ui.html.HtmlPanel
+import com.ictools.ichomelauncher.ui.web.WebActions
+import com.ictools.ichomelauncher.ui.web.WebPanel
 import com.ictools.ichomelauncher.ui.video.VideoActions
+import com.ictools.ichomelauncher.ui.settings.PresetActions
 import com.ictools.ichomelauncher.ui.video.VideoPanel
 import com.ictools.ichomelauncher.ui.sound.SoundPanel
 import com.ictools.ichomelauncher.ui.help.HelpPanel
@@ -249,7 +250,9 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             val favorites by vm.favoriteKeys.collectAsStateWithLifecycle()
             val newApps by vm.newApps.collectAsStateWithLifecycle()
             val categories by vm.categories.collectAsStateWithLifecycle()
+            val hiddenApps by vm.hiddenApps.collectAsStateWithLifecycle()
             DrawerPanel(
+                hiddenApps = hiddenApps,
                 apps = apps,
                 newApps = newApps,
                 favoriteKeys = favorites.toSet(),
@@ -260,7 +263,8 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setCategory = vm::setCategory,
                     toggleFavorite = vm::toggleFavorite,
                     uninstall = { vm.uninstall(it) },
-                    openAppInfo = { vm.openAppInfo(it) }
+                    openAppInfo = { vm.openAppInfo(it) },
+                    setHidden = vm::setAppHidden
                 )
             )
         }
@@ -272,12 +276,18 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             val rates by vm.displayRates.collectAsStateWithLifecycle()
             val powerSaving by vm.powerSaving.collectAsStateWithLifecycle()
             val systemPowerSave by vm.systemPowerSave.collectAsStateWithLifecycle()
+            val presets by vm.presets.collectAsStateWithLifecycle()
+            val presetActions = remember(vm) {
+                PresetActions(save = vm::savePreset, apply = vm::applyPreset, delete = vm::deletePreset, rename = vm::renamePreset)
+            }
             SettingsPanel(
                 settings = settings,
                 blurAvailable = blurAvailable,
                 permissions = permissions,
                 rates = rates,
                 power = PowerSaveInfo(active = powerSaving, systemSaver = systemPowerSave),
+                presets = presets,
+                presetActions = presetActions,
                 actions = SettingsActions(
                     setBlurEnabled = { vm.setBlurEnabled(it) },
                     setBlurRadius = { vm.setBlurRadius(it) },
@@ -484,22 +494,21 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             VideoPanel(request, recent, videoActions)
         }
         PanelIds.HTML -> {
-            val library by vm.htmlLibrary.collectAsStateWithLifecycle()
-            val message by vm.htmlMessage.collectAsStateWithLifecycle()
-            HtmlPanel(
-                library = library,
-                message = message,
-                actions = HtmlActions(
-                    add = vm::addHtml,
-                    select = { vm.selectHtml(it) },
-                    remove = vm::removeHtml,
-                    canRead = vm::canReadHtml,
-                    read = vm::readHtml,
-                    openExternal = vm::openExternal,
-                    vibrate = vm::vibrate,
-                    dismissMessage = vm::dismissHtmlMessage
+            // v0.18.0〜 Web パネル（パネル ID は前の HTML ビューアのまま。配置を引き継ぐため）
+            val library by vm.webLibrary.collectAsStateWithLifecycle()
+            val request by vm.webRequest.collectAsStateWithLifecycle()
+            val webActions = remember(vm) {
+                WebActions(
+                    open = vm::openWeb,
+                    addBookmark = vm::addWebBookmark,
+                    removeBookmark = vm::removeWebBookmark,
+                    setLastUrl = vm::setWebLastUrl,
+                    allowLocation = vm::allowWebLocation,
+                    clearLocation = vm::clearWebLocation,
+                    openExternal = vm::openExternal
                 )
-            )
+            }
+            WebPanel(library, request, webActions)
         }
 
         PanelIds.CALENDAR -> {

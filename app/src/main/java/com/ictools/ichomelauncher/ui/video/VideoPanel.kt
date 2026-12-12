@@ -138,7 +138,7 @@ fun VideoPanel(
             when {
                 showRecent -> RecentList(recent, onPick = { submit(it.ref.watchUrl) }, onClear = actions.clearRecent)
                 request == null -> Text(
-                    "YouTube アプリの「共有」→「IHL で再生」か、URL を入れて ▶。\nターミナルの video <URL> でも流せます",
+                    "YouTube アプリの「共有」→「IHL で開く」か、URL を入れて ▶。\nターミナルの video <URL> でも流せます",
                     color = IhlColors.TextDim, fontSize = 11.sp, lineHeight = 15.sp
                 )
                 else -> PlayerArea(request, onError = { message = it })

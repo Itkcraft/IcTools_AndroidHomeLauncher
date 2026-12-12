@@ -164,12 +164,15 @@ class MainActivity : ComponentActivity() {
         handleVideoIntent(intent)
     }
 
-    /** 共有（ShareToVideoActivity）から渡された文字列を動画パネルで流す。1 回使ったら消す */
+    /**
+     * 共有（ShareToVideoActivity）から渡された文字列を開く。1 回使ったら消す。
+     * YouTube の動画なら動画パネル、ほかの URL なら Web パネル（v0.18.0〜）
+     */
     private fun handleVideoIntent(intent: Intent?) {
         val text = intent?.getStringExtra(EXTRA_VIDEO_TEXT) ?: return
         intent.removeExtra(EXTRA_VIDEO_TEXT)
-        if (!viewModel.playVideo(text)) {
-            Toast.makeText(this, "YouTube の動画の URL ではありませんでした", Toast.LENGTH_SHORT).show()
+        if (!viewModel.playVideo(text) && !viewModel.openWeb(text)) {
+            Toast.makeText(this, "開ける URL がありませんでした", Toast.LENGTH_SHORT).show()
         }
     }
 

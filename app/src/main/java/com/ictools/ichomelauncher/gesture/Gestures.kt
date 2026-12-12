@@ -60,7 +60,7 @@ enum class GestureAction(val id: String, val label: String) {
     OPEN_SOUND("open_sound", "open sound"),
     OPEN_HELP("open_help", "open help"),
     OPEN_PATTERN("open_pattern", "open pattern"),
-    OPEN_HTML("open_html", "open html"),
+    OPEN_HTML("open_html", "open web"),   // v0.18.0〜 Web パネル（保存済みの設定を引き継ぐためキーはそのまま）
     OPEN_COMPASS("open_compass", "open compass"),
     OPEN_SPEED("open_speed", "open speed"),
     OPEN_HEADING("open_heading", "open heading"),
@@ -69,6 +69,7 @@ enum class GestureAction(val id: String, val label: String) {
     OPEN_TRACK("open_track", "open track"),
     OPEN_VIDEO("open_video", "open video"),
     LAYOUT_DASH("layout_dash", "dashboard layout"),
+    LAYOUT_NEXT_PRESET("layout_next_preset", "next preset"),
     MEDIA_PLAY_PAUSE("media_play_pause", "media play/pause"),
     MEDIA_NEXT("media_next", "media next"),
     MEDIA_PREVIOUS("media_previous", "media previous"),

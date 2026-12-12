@@ -52,6 +52,7 @@ import com.ictools.ichomelauncher.data.UiSoundSettings
 import com.ictools.ichomelauncher.data.UiSoundStream
 import com.ictools.ichomelauncher.data.AssistMethod
 import com.ictools.ichomelauncher.data.LauncherSettings
+import com.ictools.ichomelauncher.data.LayoutPreset
 import com.ictools.ichomelauncher.data.MediaSettings
 import com.ictools.ichomelauncher.data.PanelShapeType
 import com.ictools.ichomelauncher.data.PermissionState
@@ -125,7 +126,9 @@ fun SettingsPanel(
     permissions: PermissionState,
     rates: DisplayRates,
     actions: SettingsActions,
-    power: PowerSaveInfo = PowerSaveInfo()
+    power: PowerSaveInfo = PowerSaveInfo(),
+    presets: List<LayoutPreset> = emptyList(),
+    presetActions: PresetActions = PresetActions()
 ) {
     // 項目が増えたので、5 つのタブに分ける（v0.14.0〜）
     var tab by rememberSaveable { mutableStateOf(SettingsTab.DISPLAY) }
@@ -162,7 +165,7 @@ fun SettingsPanel(
                     SettingsTab.DISPLAY -> DisplayTab(settings, blurAvailable, permissions, rates, actions, power)
                     SettingsTab.CONTROL -> ControlTab(settings, blurAvailable, permissions, rates, actions)
                     SettingsTab.SOUND -> SoundTab(settings, blurAvailable, permissions, rates, actions)
-                    SettingsTab.PANELS -> PanelsTab(settings, blurAvailable, permissions, rates, actions)
+                    SettingsTab.PANELS -> PanelsTab(settings, blurAvailable, permissions, rates, actions, presets, presetActions)
                     SettingsTab.INFO -> InfoTab(settings, blurAvailable, permissions, rates, actions)
                 }
             }
@@ -381,8 +384,14 @@ private fun ColumnScope.PanelsTab(
     blurAvailable: Boolean,
     permissions: PermissionState,
     rates: DisplayRates,
-    actions: SettingsActions
+    actions: SettingsActions,
+    presets: List<LayoutPreset>,
+    presetActions: PresetActions
 ) {
+    // ---- 画面プリセット（v0.18.0〜） ----
+    Spacer(Modifier.height(12.dp))
+    PresetSection(presets, presetActions)
+
     // ---- パネル ----
     SectionHeader("パネル")
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

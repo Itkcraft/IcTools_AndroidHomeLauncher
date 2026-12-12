@@ -5,8 +5,8 @@ import android.content.Intent
 import android.os.Bundle
 
 /**
- * 共有メニューの「IHL で再生」（v0.17.0〜）。
- * YouTube アプリなどから共有された文字列を IHL のホーム画面（MainActivity）に渡し、動画パネルで流す。
+ * 共有メニューの「IHL で開く」（v0.17.0〜。v0.17.0 では「IHL で再生」）。
+ * 共有された文字列を IHL のホーム画面（MainActivity）に渡す。YouTube の動画は動画パネル、ほかの URL は Web パネルで開く。
  * 画面は持たず、渡したらすぐ閉じる
  */
 class ShareToVideoActivity : Activity() {

@@ -59,7 +59,9 @@ class DrawerActions(
     val setCategory: (AppEntry, String?) -> Unit,
     val toggleFavorite: (AppEntry) -> Unit,
     val uninstall: (AppEntry) -> Unit,
-    val openAppInfo: (AppEntry) -> Unit
+    val openAppInfo: (AppEntry) -> Unit,
+    // v0.18.0〜 アプリを隠す（true）／戻す（false）
+    val setHidden: (AppEntry, Boolean) -> Unit = { _, _ -> }
 )
 
 /**
@@ -75,9 +77,13 @@ fun DrawerPanel(
     favoriteKeys: Set<String>,
     categories: CategoryData,
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
-    actions: DrawerActions
+    actions: DrawerActions,
+    hiddenApps: List<AppEntry> = emptyList()
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    // 一番下の「隠したアプリ」を広げているか（検索中は出さない）
+    var showHidden by rememberSaveable { mutableStateOf(false) }
+    val hiddenVisible = query.isBlank() && hiddenApps.isNotEmpty()
     val filtered = remember(apps, query) {
         val q = normalizeForSearch(query.trim())
         if (q.isEmpty()) apps else apps.filter { normalizeForSearch(it.label).contains(q) }
@@ -139,6 +145,12 @@ fun DrawerPanel(
                     items(filtered, key = { it.key }) { app ->
                         AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions)
                     }
+                    if (hiddenVisible) {
+                        item(key = "header-hidden") { HiddenHeader(hiddenApps.size, showHidden) { showHidden = !showHidden } }
+                        if (showHidden) items(hiddenApps, key = { "hidden-" + it.key }) { app ->
+                            AppRow(app, loadIcon, isFavorite = false, isNew = false, categories = categories, actions = actions, isHidden = true)
+                        }
+                    }
                 }
             } else {
                 LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize()) {
@@ -152,10 +164,27 @@ fun DrawerPanel(
                     gridItems(filtered, key = { it.key }) { app ->
                         AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions)
                     }
+                    if (hiddenVisible) {
+                        item(key = "header-hidden", span = { GridItemSpan(maxLineSpan) }) { HiddenHeader(hiddenApps.size, showHidden) { showHidden = !showHidden } }
+                        if (showHidden) gridItems(hiddenApps, key = { "hidden-" + it.key }) { app ->
+                            AppRow(app, loadIcon, isFavorite = false, isNew = false, categories = categories, actions = actions, isHidden = true)
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/** 一番下の「隠したアプリ」の見出し。タップで広げる／たたむ */
+@Composable
+private fun HiddenHeader(count: Int, expanded: Boolean, onToggle: () -> Unit) {
+    Text(
+        (if (expanded) "▾ " else "▸ ") + "隠したアプリ ($count)",
+        color = IhlColors.TextDim,
+        fontSize = 11.sp,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(top = 10.dp, bottom = 4.dp)
+    )
 }
 
 @Composable
@@ -172,7 +201,8 @@ private fun AppRow(
     isFavorite: Boolean,
     isNew: Boolean,
     categories: CategoryData,
-    actions: DrawerActions
+    actions: DrawerActions,
+    isHidden: Boolean = false
 ) {
     val sizePx = with(LocalDensity.current) { ICON_SIZE.roundToPx() }
     val icon by produceState<ImageBitmap?>(null, app.key) { value = loadIcon(app, sizePx) }
@@ -208,12 +238,20 @@ private fun AppRow(
             }
         }
         Spacer(Modifier.width(10.dp))
-        Text(app.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(app.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (isHidden) IhlColors.TextDim else IhlColors.Text)
         if (isNew) Text("NEW ", color = IhlColors.Accent, fontSize = 10.sp)
         if (isFavorite) Text("★", color = IhlColors.TextDim)
         Box {
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                // 隠す／戻す（v0.18.0〜）。隠したアプリは Apps・お気に入り・ターミナル・ヒストリーに出なくなる
                 DropdownMenuItem(
+                    text = { Text(if (isHidden) "隠すのをやめる" else "隠す") },
+                    onClick = {
+                        menu = false
+                        actions.setHidden(app, !isHidden)
+                    }
+                )
+                if (!isHidden) DropdownMenuItem(
                     text = { Text(if (isFavorite) "お気に入りから外す" else "お気に入りに追加") },
                     onClick = {
                         menu = false
