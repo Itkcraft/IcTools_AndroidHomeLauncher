@@ -112,12 +112,27 @@ class DriveRecorder(
 
     /** GPS の状態が変わるたびに呼ぶ */
     fun onMotion(s: MotionState) {
-        // 距離・時間の差（リセットされて減ったときは差を 0 にして数え直す）
-        val dTrip = lastTrip?.let { (s.tripMeters - it).coerceAtLeast(0.0) } ?: 0.0
-        val dMoving = lastMoving?.let { (s.movingMillis - it).coerceAtLeast(0L) } ?: 0L
+        // 距離・時間の差。リセットで 0 に戻ったときは差を 0 にして数え直す。
+        // GPS が切れたあとの直し（v0.23.0〜）で少し減ることがあるので、0 以外への減りは差としてそのまま使う
+        val dTrip = lastTrip?.let { if (s.tripMeters == 0.0) 0.0 else s.tripMeters - it } ?: 0.0
+        val dMoving = lastMoving?.let { if (s.movingMillis == 0L) 0L else s.movingMillis - it } ?: 0L
         lastTrip = s.tripMeters
         lastMoving = s.movingMillis
-        if (!s.hasFix) return
+        if (!s.hasFix) {
+            // GPS が切れている間の見積もり分も、走行中の記録に足す
+            // 見積もり中は走り続けているとみなし、長いトンネルで記録が終わらないようにする
+            val c = _current.value
+            if (c != null && (dTrip != 0.0 || dMoving != 0L || s.estimating)) {
+                val now = System.currentTimeMillis()
+                if (s.estimating) lastMovingWall = now
+                _current.value = c.copy(
+                    endAt = if (s.estimating) now else c.endAt,
+                    meters = (c.meters + dTrip).coerceAtLeast(0.0),
+                    movingMillis = (c.movingMillis + dMoving).coerceAtLeast(0L)
+                )
+            }
+            return
+        }
         val now = System.currentTimeMillis()
         val goodFix = (s.accuracyM ?: Float.MAX_VALUE) <= GOOD_ACCURACY_M
         var cur = _current.value
@@ -142,8 +157,8 @@ class DriveRecorder(
         }
         cur = cur.copy(
             endAt = if (moving) now else cur.endAt,
-            meters = cur.meters + dTrip,
-            movingMillis = cur.movingMillis + dMoving,
+            meters = (cur.meters + dTrip).coerceAtLeast(0.0),
+            movingMillis = (cur.movingMillis + dMoving).coerceAtLeast(0L),
             maxKmh = if (goodFix) maxOf(cur.maxKmh, s.speedKmh) else cur.maxKmh,
             points = points
         )

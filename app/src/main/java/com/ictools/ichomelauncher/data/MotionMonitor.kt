@@ -66,7 +66,8 @@ data class MotionState(
     val accuracyM: Float? = null,         // 水平精度（m）
     val satsUsed: Int = 0,                // 測位に使っている衛星の数
     val satsVisible: Int = 0,             // 見えている衛星の数
-    val sensorAccuracyLow: Boolean = false // 磁気センサーの精度が低い（8 の字に振ると直る）
+    val sensorAccuracyLow: Boolean = false, // 磁気センサーの精度が低い（8 の字に振ると直る）
+    val estimating: Boolean = false       // GPS が切れていて、距離・時間を最後の速度で見積もっている（v0.23.0〜）
 ) {
     /** 平均速度（動いていた時間だけで割る。km/h） */
     val avgKmh: Float
@@ -97,6 +98,20 @@ class MotionMonitor(context: Context) {
 
         /** これより古い位置は「測位なし」として扱う（ミリ秒） */
         private const val FIX_TIMEOUT_MS = 5000L
+
+        // ---- GPS が切れたとき（トンネルなど）の見積もり（v0.23.0〜） ----
+
+        /** 切れている間、最後の速度で見積もり続ける長さの上限（ミリ秒）。これを過ぎたら止まったとみなして足さない */
+        private const val OUTAGE_MAX_MS = 10 * 60_000L
+
+        /** 戻ったときの直線距離に対する、道なりの距離の上限の倍率（見積もりがこれより長ければここまで縮める） */
+        private const val ROAD_FACTOR = 1.4
+
+        /** 戻ったときの直線距離がこれ未満なら、止まっていたとみなして足さない（m。位置のふらつき分） */
+        private const val GAP_MIN_M = 30.0
+
+        /** 戻ったときの直線距離÷時間がこれを超えるなら、位置が飛んだとみなして直線距離は使わない（km/h） */
+        private const val MAX_PLAUSIBLE_KMH = 250.0
     }
 
     private val appContext = context.applicationContext
@@ -116,6 +131,13 @@ class MotionMonitor(context: Context) {
     // 距離計算用の前回の位置と時刻
     private var lastLocation: Location? = null
     private var lastFixElapsed = 0L
+
+    // GPS が切れている間の見積もり（v0.23.0〜）
+    private var lastSpeedMs = 0f          // 最後に受け取った速度（m/s、精度のよい位置のとき）
+    private var outageActive = false      // 動いている最中に切れて、見積もり中
+    private var outageTick = 0L           // 見積もりを最後に進めた時刻（elapsedRealtime）
+    private var outageMeters = 0.0        // 切れている間に見積もりで足した距離（m）
+    private var outageMillis = 0L         // 切れている間に足した時間（ミリ秒）
 
     // 磁気方位の平滑化（角度は 359→0 で飛ぶので sin/cos で平均する）
     private var smoothSin = 0f
@@ -148,7 +170,8 @@ class MotionMonitor(context: Context) {
 
     /** 最高速度・距離・時間を 0 に戻す */
     fun resetTrip() {
-        _state.value = _state.value.copy(maxKmh = 0f, tripMeters = 0.0, movingMillis = 0L)
+        endOutage()
+        _state.value = _state.value.copy(maxKmh = 0f, tripMeters = 0.0, movingMillis = 0L, estimating = false)
         lastLocation = null
         _track.value = emptyList()
         lastTrackLocation = null
@@ -200,7 +223,8 @@ class MotionMonitor(context: Context) {
         mainHandler.removeCallbacks(staleCheck)
         // 次に開いたときに、離れていた間の距離を一気に足さないようにする
         lastLocation = null
-        _state.value = _state.value.copy(hasFix = false, speedKmh = 0f)
+        endOutage()
+        _state.value = _state.value.copy(hasFix = false, speedKmh = 0f, estimating = false)
     }
 
     // ---- GPS ----
@@ -227,11 +251,35 @@ class MotionMonitor(context: Context) {
         // 距離・動いていた時間（精度が悪い位置や止まっている間のふらつきは数えない）
         var trip = _state.value.tripMeters
         var movingMs = _state.value.movingMillis
-        if (prev != null && moving && loc.accuracy <= TRIP_ACCURACY_M) {
+        // GPS が切れていた（前の位置から FIX_TIMEOUT_MS より空いた）あとの、最初の精度のよい位置（v0.23.0〜）。
+        // 見積もりで足していた分をいったん引き、実際の位置で直した距離と時間に置き換える。
+        // 以前は区間の時間を 10 秒で打ち切り、距離も「戻った最初の位置で動いていたとき」しか足さなかったため、
+        // トンネルなどで切れると時間と距離が止まっていた
+        var bridged = false
+        val gapMs = if (prev != null) (loc.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) / 1_000_000L else 0L
+        if (prev != null && gapMs > FIX_TIMEOUT_MS && loc.accuracy <= TRIP_ACCURACY_M) {
+            val straight = prev.distanceTo(loc).toDouble()
+            val plausible = straight / (gapMs / 1000.0) * 3.6 <= MAX_PLAUSIBLE_KMH
+            val gapMeters = when {
+                !plausible -> outageMeters                                   // 位置が飛んだ：見積もりのまま
+                outageMeters > 0.0 -> outageMeters.coerceIn(straight, straight * ROAD_FACTOR) // 直線〜道なりの範囲に収める
+                straight >= GAP_MIN_M -> straight                            // 止まっている間に切れて、動いて戻った
+                else -> 0.0                                                  // 止まっていた
+            }
+            val gapTime = if (gapMeters > 0.0) gapMs.coerceAtMost(OUTAGE_MAX_MS) else 0L
+            trip = (trip - outageMeters).coerceAtLeast(0.0) + gapMeters
+            movingMs = (movingMs - outageMillis).coerceAtLeast(0L) + gapTime
+            bridged = true
+        }
+        if (loc.accuracy <= TRIP_ACCURACY_M) endOutage()
+        if (!bridged && prev != null && moving && loc.accuracy <= TRIP_ACCURACY_M) {
             trip += prev.distanceTo(loc).toDouble()
             movingMs += ((loc.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) / 1_000_000L).coerceIn(0L, 10_000L)
         }
-        if (loc.accuracy <= TRIP_ACCURACY_M || prev == null) lastLocation = loc
+        if (loc.accuracy <= TRIP_ACCURACY_M || prev == null) {
+            lastLocation = loc
+            lastSpeedMs = speedMs
+        }
         // 軌跡：精度のよい位置を、前の点から TRACK_STEP_M 以上離れたら足す（止まっている間のふらつきは足さない）
         if (loc.accuracy <= TRIP_ACCURACY_M && (moving || lastTrackLocation == null)) {
             val lt = lastTrackLocation
@@ -253,6 +301,7 @@ class MotionMonitor(context: Context) {
             maxKmh = if (loc.accuracy <= TRIP_ACCURACY_M) maxOf(s.maxKmh, kmh) else s.maxKmh,
             tripMeters = trip,
             movingMillis = movingMs,
+            estimating = outageActive,
             gpsBearing = bearing,
             latitude = loc.latitude,
             longitude = loc.longitude,
@@ -280,11 +329,42 @@ class MotionMonitor(context: Context) {
         override fun run() {
             if (!listening) return
             val s = _state.value
-            if (s.hasFix && SystemClock.elapsedRealtime() - lastFixElapsed > FIX_TIMEOUT_MS) {
-                _state.value = s.copy(hasFix = false, speedKmh = 0f, gpsBearing = null).withHeading()
+            val now = SystemClock.elapsedRealtime()
+            if (s.hasFix && now - lastFixElapsed > FIX_TIMEOUT_MS) {
+                // 切れた：動いている最中なら、最後の位置の時刻から見積もりを始める（v0.23.0〜）
+                // （精度の悪い位置をはさんで切れ直したときは、それまでの見積もりを引き継ぐ）
+                if (outageActive) {
+                    outageTick = maxOf(outageTick, lastFixElapsed)
+                } else if (lastLocation != null && lastSpeedMs * 3.6f >= MOVING_KMH) {
+                    outageActive = true
+                    outageTick = lastFixElapsed
+                    outageMeters = 0.0
+                    outageMillis = 0L
+                }
+                _state.value = s.copy(hasFix = false, speedKmh = 0f, gpsBearing = null, estimating = outageActive).withHeading()
+            }
+            // 見積もり中：最後の速度で距離と時間を進める（上限を過ぎたら止まったとみなして足さない）
+            if (outageActive && !_state.value.hasFix) {
+                val end = minOf(now, lastFixElapsed + OUTAGE_MAX_MS)
+                val dt = (end - outageTick).coerceAtLeast(0L)
+                if (dt > 0L) {
+                    val add = lastSpeedMs * dt / 1000.0
+                    outageMeters += add
+                    outageMillis += dt
+                    outageTick = end
+                    val cur = _state.value
+                    _state.value = cur.copy(tripMeters = cur.tripMeters + add, movingMillis = cur.movingMillis + dt)
+                }
             }
             mainHandler.postDelayed(this, 1000L)
         }
+    }
+
+    /** 見積もりを終える（足した分は状態に残す。戻ったときの直しは onLocation で行う） */
+    private fun endOutage() {
+        outageActive = false
+        outageMeters = 0.0
+        outageMillis = 0L
     }
 
     // ---- 磁気センサー ----

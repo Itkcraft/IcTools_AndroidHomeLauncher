@@ -59,7 +59,7 @@ fun TrackPanel(state: MotionState, track: List<TrackPoint>, permissions: Permiss
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("%.2f km".format(state.tripMeters / 1000.0), color = IhlColors.Accent)
             Spacer(Modifier.width(8.dp))
-            Text(if (state.hasFix) "GPS ●" else "GPS ○", color = IhlColors.TextDim, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text(if (state.hasFix) "GPS ●" else if (state.estimating) "GPS ○ 推定中" else "GPS ○", color = IhlColors.TextDim, fontSize = 11.sp, modifier = Modifier.weight(1f))
             WireButton("reset", onClick = actions.resetTrip)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {

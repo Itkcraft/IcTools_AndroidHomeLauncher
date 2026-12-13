@@ -441,7 +441,7 @@ private fun SpeedGauge(state: MotionState, modifier: Modifier, fixedMax: Int? = 
         val bigY = if (showUnit) c.y - radius * 0.02f else c.y
         drawCentered(measurer, speedText, bigStyle, Offset(c.x, bigY))
         val unitStyle = baseStyle.copy(color = dim, fontSize = (radius * 0.12f).coerceIn(7.sp.toPx(), 24.sp.toPx()).toSp())
-        if (showUnit) drawCentered(measurer, if (state.hasFix) "km/h" else "GPS 待ち", unitStyle, Offset(c.x, c.y + radius * 0.32f))
+        if (showUnit) drawCentered(measurer, if (state.hasFix) "km/h" else if (state.estimating) "GPS 推定中" else "GPS 待ち", unitStyle, Offset(c.x, c.y + radius * 0.32f))
         if (showGps) drawCentered(measurer, "GPS ${if (state.hasFix) "●" else "○"}", unitStyle, Offset(c.x, c.y + radius * 0.62f))
     }
 }
