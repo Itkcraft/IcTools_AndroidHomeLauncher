@@ -146,8 +146,6 @@ fun CompassPanel(state: MotionState, permissions: PermissionState, actions: Moti
         // 中の Row / Column から参照できるよう、パネル内の大きさを先に取り出しておく
         val boxW = maxWidth.value
         val boxH = maxHeight.value
-        // 端末の文字の大きさ設定（数値一覧の行の高さの見積もりに使う）
-        val fontScale = LocalDensity.current.fontScale
         // 右側の文字に十分な幅がとれるときだけ横並び（v0.11.1〜：文字の折り返し・切れ対策）
         val sideDial = sideDialSize(boxW, boxH)
         if (sideDial != null) {
@@ -304,6 +302,8 @@ fun SpeedPanel(
         // 中の Row / Column から参照できるよう、パネル内の大きさを先に取り出しておく
         val boxW = maxWidth.value
         val boxH = maxHeight.value
+        // 端末の文字の大きさ設定（数値一覧の行の高さの見積もりに使う）
+        val fontScale = LocalDensity.current.fontScale
         // 数値一覧を出すか（設定で OFF、またはパネルが小さすぎるときはメーターだけ）
         val statsVisible = showStats && min(boxW, boxH) >= SPEED_STATS_MIN
         // 右側の文字に十分な幅がとれるときだけ横並び（v0.11.1〜）
