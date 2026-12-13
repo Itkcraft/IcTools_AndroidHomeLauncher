@@ -73,7 +73,9 @@ class DrawerActions(
     val uninstall: (AppEntry) -> Unit,
     val openAppInfo: (AppEntry) -> Unit,
     // v0.18.0〜 アプリを隠す（true）／戻す（false）
-    val setHidden: (AppEntry, Boolean) -> Unit = { _, _ -> }
+    val setHidden: (AppEntry, Boolean) -> Unit = { _, _ -> },
+    // v0.25.0〜 お気に入りの追加先の名前（「このページ」など）。null なら付けない
+    val favoriteTarget: String? = null
 )
 
 /**
@@ -328,7 +330,10 @@ private fun AppRow(
                     }
                 )
                 if (!isHidden) DropdownMenuItem(
-                    text = { Text(if (isFavorite) "お気に入りから外す" else "お気に入りに追加") },
+                    text = {
+                        val base = if (isFavorite) "お気に入りから外す" else "お気に入りに追加"
+                        Text(actions.favoriteTarget?.let { "$base（$it）" } ?: base)
+                    },
                     onClick = {
                         menu = false
                         actions.toggleFavorite(app)

@@ -133,6 +133,12 @@ object PanelMetrics {
 /** 画面のリフレッシュレート（Hz）。0 は不明 */
 data class DisplayRates(val current: Float = 0f, val max: Float = 0f)
 
+/** 今のページ（0 始まり）とページの数（v0.25.0〜） */
+data class PageInfo(val current: Int, val count: Int)
+
+/** お気に入りの種類（v0.25.0〜）：全ページ共通／このページ専用 */
+enum class FavoriteScope { SHARED, PAGE }
+
 /** ゲームパッドのボタン（十字キーと左スティックは UP/DOWN/LEFT/RIGHT にまとめる） */
 enum class PadButton { UP, DOWN, LEFT, RIGHT, A, B, X, Y, L1, R1, START, SELECT }
 
@@ -265,9 +271,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var insetRight = 0f
     private var insetBottom = 0f
 
-    // 現在の向き（横画面なら true）と、向きごとの配置（切り替え用に保持）
+    // 現在の向き（横画面なら true）と、ページ・向きごとの配置（切り替え用に保持）
     private var landscape = false
-    private val layouts = mutableMapOf<Boolean, List<PanelState>?>()
+    private val layouts = mutableMapOf<Pair<Int, Boolean>, List<PanelState>?>()
+
+    // ---- ページ（v0.25.0〜） ----
+
+    private val _pages = MutableStateFlow(PageInfo(0, 1))
+
+    /** 今のページ（0 始まり）とページの数 */
+    val pages: StateFlow<PageInfo> = _pages.asStateFlow()
+    private val currentPage get() = _pages.value.current
 
     // スナップ中のドラッグ：指の動きをそのまま積み上げた位置・サイズ（表示はこれをグリッドに合わせたもの）
     private var dragRaw: PanelState? = null
@@ -369,9 +383,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // ---- お気に入り ----
 
+    // 全ページ共通のお気に入り（v0.25.0 より前からあるもの）
+    private val _sharedFavorites = MutableStateFlow<List<String>>(emptyList())
+
+    // ページ専用のお気に入り（v0.25.0〜。ページ番号 → キーの並び）
+    private val _pageFavorites = MutableStateFlow<Map<Int, List<String>>>(emptyMap())
+
+    private val _favoriteScope = MutableStateFlow(FavoriteScope.SHARED)
+
+    /** Favorites パネルが今出している（追加・削除・並び替えの対象になる）お気に入りの種類 */
+    val favoriteScope: StateFlow<FavoriteScope> = _favoriteScope.asStateFlow()
+
     private val _favoriteKeys = MutableStateFlow<List<String>>(emptyList())
 
-    /** お気に入りアプリのキー（並び順） */
+    /** お気に入りアプリのキー（並び順）。今の種類（共通／このページ）のもの */
     val favoriteKeys: StateFlow<List<String>> = _favoriteKeys.asStateFlow()
 
     /** 新しいアプリ（インストールから一定期間内で、まだ IHL から起動していないもの。新しい順） */
@@ -436,6 +461,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         override fun setPowerSave(on: Boolean) { this@LauncherViewModel.setPowerSave(on) }
         override fun setPowerSaveAuto(on: Boolean) { this@LauncherViewModel.setPowerSaveAuto(on) }
         override fun rotate(mode: String?): String = this@LauncherViewModel.rotate(mode)
+        override fun page(args: String?): String = pageCommand(args)
         override fun closePanel(id: String) = this@LauncherViewModel.closePanel(id)
         override fun memos() = _memos.value.values.toList()
         override fun newMemo(text: String) = this@LauncherViewModel.newMemo(text)
@@ -462,7 +488,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _recentVideos.value = videoRepository.loadRecent()
             _recentVideos.value.firstOrNull()?.let { _videoRequest.value = VideoRequest(it.ref, false, ++videoSeq) }
             _presets.value = presetRepository.load()
-            _favoriteKeys.value = favoritesRepository.load()
+            _sharedFavorites.value = favoritesRepository.load()
+            refreshFavoriteScope(autoSelect = false)
             _favoriteGroups.value = favoritesRepository.loadGroups()
             _hiddenKeys.value = favoritesRepository.loadHidden()
             aliases = aliasRepository.load()
@@ -516,11 +543,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             viewModelScope.launch {
                 _memos.value = memoRepository.load().associateBy { it.id }
                 _widgets.value = widgetRepository.load()
-                layouts[false] = panelRepository.load(landscape = false)
-                layouts[true] = panelRepository.load(landscape = true)
+                // ページ（v0.25.0〜）：全ページ・両方の向きの配置を先に読んでおく
+                val (count, current) = panelRepository.loadPages()
+                for (page in 0 until count) {
+                    layouts[page to false] = panelRepository.load(page, landscape = false)
+                    layouts[page to true] = panelRepository.load(page, landscape = true)
+                }
+                _pageFavorites.value = panelRepository.loadPageFavorites()
+                _pages.value = PageInfo(current, count)
+                refreshFavoriteScope(autoSelect = true)
                 // 読み込み中に回転していても、最新の画面サイズで向きを決める
                 landscape = screenWidth > screenHeight
-                _panels.value = layoutFor(layouts[landscape], layouts[!landscape])
+                _panels.value = layoutFor(layouts[current to landscape], layouts[current to !landscape])
                 loaded = true
                 persist()
             }
@@ -528,11 +562,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val nowLandscape = widthDp > heightDp
             if (nowLandscape != landscape) {
                 // 向きが変わった：今の配置を残し、もう一方の向きの配置に切り替える
-                layouts[landscape] = _panels.value
+                layouts[currentPage to landscape] = _panels.value
                 landscape = nowLandscape
                 dragRaw = null
                 _dragging.value = false
-                _panels.value = layoutFor(layouts[landscape], layouts[!landscape])
+                _panels.value = layoutFor(layouts[currentPage to landscape], layouts[currentPage to !landscape])
             } else {
                 _panels.value = _panels.value.map { clamp(it) }
             }
@@ -877,11 +911,137 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (!loaded) return
         // 保存先の向きと内容は呼び出した時点のもの（保存中に回転しても取り違えない）
         val land = landscape
+        val page = currentPage
         val list = _panels.value
-        layouts[land] = list
+        layouts[page to land] = list
         viewModelScope.launch {
             // 連続保存の順序を保つため直列化する
-            saveMutex.withLock { panelRepository.save(land, list) }
+            saveMutex.withLock { panelRepository.save(page, land, list) }
+        }
+    }
+
+    // ---- ページ（v0.25.0〜） ----
+
+    /**
+     * ページを切り替える（範囲外は何もしない）。今の配置を残してから、そのページの配置を出す。
+     * 初めて開く向きはもう一方の向きの配置を引き継ぎ、どちらも無ければ初期配置にする
+     */
+    fun switchPage(target: Int): Boolean {
+        if (!loaded) return false
+        val info = _pages.value
+        if (target !in 0 until info.count || target == info.current) return false
+        layouts[info.current to landscape] = _panels.value
+        dragRaw = null
+        _dragging.value = false
+        _pages.value = info.copy(current = target)
+        _panels.value = layoutFor(layouts[target to landscape], layouts[target to !landscape])
+        refreshFavoriteScope(autoSelect = true)
+        persist()
+        savePages()
+        return true
+    }
+
+    /** 次のページ（最後のページなら何もしない。端で一周はしない） */
+    fun nextPage(): Boolean = switchPage(currentPage + 1)
+
+    /** 前のページ（最初のページなら何もしない） */
+    fun prevPage(): Boolean = switchPage(currentPage - 1)
+
+    /** ページを最後に足して、そのページに切り替える。足したページは初期配置（ターミナルだけ開いた状態）から始まる */
+    fun addPage(): Boolean {
+        if (!loaded) return false
+        val info = _pages.value
+        if (info.count >= PanelRepository.MAX_PAGES) return false
+        layouts[info.count to false] = null
+        layouts[info.count to true] = null
+        _pages.value = info.copy(count = info.count + 1)
+        switchPage(info.count)
+        return true
+    }
+
+    /**
+     * ページを消す（1 ページしか無いときは消さない）。後ろのページは 1 つずつ前に詰める。
+     * ページ専用のお気に入りも一緒に消す（共通のお気に入りはそのまま）
+     */
+    fun deletePage(index: Int): Boolean {
+        if (!loaded) return false
+        val info = _pages.value
+        if (info.count <= 1 || index !in 0 until info.count) return false
+        layouts[info.current to landscape] = _panels.value
+        // 配置を前に詰める
+        for (page in index until info.count - 1) {
+            layouts[page to false] = layouts[page + 1 to false]
+            layouts[page to true] = layouts[page + 1 to true]
+        }
+        layouts.remove(info.count - 1 to false)
+        layouts.remove(info.count - 1 to true)
+        // ページ専用のお気に入りも前に詰める
+        _pageFavorites.value = _pageFavorites.value
+            .filterKeys { it != index }
+            .mapKeys { (k, _) -> if (k > index) k - 1 else k }
+        val newCount = info.count - 1
+        val newCurrent = when {
+            info.current > index -> info.current - 1
+            info.current == index -> index.coerceAtMost(newCount - 1)
+            else -> info.current
+        }
+        _pages.value = PageInfo(newCurrent, newCount)
+        dragRaw = null
+        _dragging.value = false
+        _panels.value = layoutFor(layouts[newCurrent to landscape], layouts[newCurrent to !landscape])
+        refreshFavoriteScope(autoSelect = true)
+        // まとめて書き直す（消したページ以降と、最後のページだったキー）
+        val snapshot = (index until info.count).flatMap { page ->
+            listOf(false, true).map { land -> Triple(page, land, if (page < newCount) layouts[page to land] else null) }
+        }
+        val favs = _pageFavorites.value
+        viewModelScope.launch {
+            saveMutex.withLock {
+                snapshot.forEach { (page, land, list) -> panelRepository.save(page, land, list) }
+                panelRepository.savePageFavorites(favs)
+            }
+        }
+        persist()
+        savePages()
+        return true
+    }
+
+    /** 今のページを消す */
+    fun deleteCurrentPage(): Boolean = deletePage(currentPage)
+
+    private fun savePages() {
+        val info = _pages.value
+        viewModelScope.launch { saveMutex.withLock { panelRepository.savePages(info.count, info.current) } }
+    }
+
+    /** ターミナルの page コマンド */
+    private fun pageCommand(args: String?): String {
+        val parts = args?.trim()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }.orEmpty()
+        fun now() = "page ${currentPage + 1}/${_pages.value.count}"
+        if (!loaded) return "page: 読み込み中です"
+        return when (parts.firstOrNull()?.lowercase()) {
+            null -> now()
+            "next", "n" -> if (nextPage()) now() else "page: 最後のページです（${now()}）"
+            "prev", "p" -> if (prevPage()) now() else "page: 最初のページです（${now()}）"
+            "add", "new" -> if (addPage()) "ページを足しました（${now()}）" else "page: ページは ${PanelRepository.MAX_PAGES} つまでです"
+            "del", "rm", "delete" -> {
+                val n = parts.getOrNull(1)?.toIntOrNull()
+                val index = if (n != null) n - 1 else currentPage
+                when {
+                    _pages.value.count <= 1 -> "page: 1 ページしか無いので消せません"
+                    index !in 0 until _pages.value.count -> "page: ${parts[1]} ページはありません（1〜${_pages.value.count}）"
+                    deletePage(index) -> "${index + 1} ページを消しました（${now()}）"
+                    else -> "page: 消せませんでした"
+                }
+            }
+            else -> {
+                val n = parts[0].toIntOrNull() ?: return "page: 使い方 page [番号|next|prev|add|del 番号]"
+                when {
+                    n - 1 == currentPage -> now()
+                    switchPage(n - 1) -> now()
+                    else -> "page: $n ページはありません（1〜${_pages.value.count}）"
+                }
+            }
         }
     }
 
@@ -1153,6 +1313,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.OPEN_WIDGETS -> openPanel(PanelIds.WIDGETS)
             GestureAction.LAYOUT_DASH -> applyDashboard()
             GestureAction.LAYOUT_NEXT_PRESET -> showToast(applyNextPreset())
+            GestureAction.PAGE_NEXT -> nextPage()
+            GestureAction.PAGE_PREV -> prevPage()
             GestureAction.ROTATE_TOGGLE -> showToast(rotate("toggle"))
             GestureAction.ROTATE_LANDSCAPE -> showToast(rotate("landscape"))
             GestureAction.ROTATE_PORTRAIT -> showToast(rotate("portrait"))
@@ -1572,7 +1734,35 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private fun saveFavorites(keys: List<String>) {
         _favoriteKeys.value = keys
-        viewModelScope.launch { favoritesRepository.save(keys) }
+        if (_favoriteScope.value == FavoriteScope.PAGE) {
+            val page = currentPage
+            _pageFavorites.value = if (keys.isEmpty()) _pageFavorites.value - page else _pageFavorites.value + (page to keys)
+            val map = _pageFavorites.value
+            viewModelScope.launch { saveMutex.withLock { panelRepository.savePageFavorites(map) } }
+        } else {
+            _sharedFavorites.value = keys
+            viewModelScope.launch { favoritesRepository.save(keys) }
+        }
+    }
+
+    /**
+     * お気に入りの種類を合わせ直す。[autoSelect] なら、今のページに専用のお気に入りがあれば「このページ」、
+     * 無ければ「共通」を選ぶ（ページを切り替えたとき）
+     */
+    private fun refreshFavoriteScope(autoSelect: Boolean) {
+        if (autoSelect) {
+            _favoriteScope.value = if (_pageFavorites.value[currentPage].isNullOrEmpty()) FavoriteScope.SHARED else FavoriteScope.PAGE
+        }
+        _favoriteKeys.value = when (_favoriteScope.value) {
+            FavoriteScope.SHARED -> _sharedFavorites.value
+            FavoriteScope.PAGE -> _pageFavorites.value[currentPage].orEmpty()
+        }
+    }
+
+    /** お気に入りの種類（共通／このページ）を切り替える */
+    fun setFavoriteScope(scope: FavoriteScope) {
+        _favoriteScope.value = scope
+        refreshFavoriteScope(autoSelect = false)
     }
 
     fun addFavorite(app: AppEntry) {
@@ -1581,7 +1771,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun removeFavorite(app: AppEntry) {
         saveFavorites(_favoriteKeys.value - app.key)
-        if (app.key in _favoriteGroups.value) saveFavoriteGroups(_favoriteGroups.value - app.key)
+        // グループは共通なので、どこのお気に入りにも残っていないときだけ外す
+        val stillUsed = app.key in _sharedFavorites.value || _pageFavorites.value.values.any { app.key in it }
+        if (!stillUsed && app.key in _favoriteGroups.value) saveFavoriteGroups(_favoriteGroups.value - app.key)
     }
 
     // ---- お気に入り専用のグループ（v0.14.0〜） ----
@@ -2033,6 +2225,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { _carMode.value = carModeRepository.load() }
         // スマホの起動後はじめてなら起動アニメーション（v0.24.0〜）
         viewModelScope.launch { checkBootIntro() }
+        // 背景の左右スワイプにページの切り替えを割り当てる（v0.25.0 の 1 回だけの移行）
+        viewModelScope.launch { settingsRepository.migrateGesturesForPages() }
         // 操作音の設定が変わったら読み込み直す（差し替えた音だけ）
         viewModelScope.launch {
             settings.map { it.sounds }.distinctUntilChanged().collect { uiSounds.apply(it) }

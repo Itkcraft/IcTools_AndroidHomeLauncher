@@ -37,8 +37,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import com.ictools.ichomelauncher.ui.page.PageIndicator
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ictools.ichomelauncher.LauncherViewModel
+import com.ictools.ichomelauncher.FavoriteScope
 import com.ictools.ichomelauncher.data.Memo
 import com.ictools.ichomelauncher.data.PanelIds
 import com.ictools.ichomelauncher.data.Permissions
@@ -185,6 +193,31 @@ fun LauncherScreen(vm: LauncherViewModel, onOpenHomeSettings: () -> Unit) {
             )
         }
 
+        // ---- ページ（v0.25.0〜） ----
+        // ページを切り替えたら、パネルの層をその向きから少し滑らせて出す
+        val pages by vm.pages.collectAsStateWithLifecycle()
+        val pageShift = remember { Animatable(0f) }
+        val pageAlpha = remember { Animatable(1f) }
+        var lastPage by remember { mutableIntStateOf(-1) }
+        LaunchedEffect(pages.current) {
+            val from = lastPage
+            lastPage = pages.current
+            if (from < 0 || from == pages.current || !animations) return@LaunchedEffect
+            val dir = if (pages.current > from) 1f else -1f
+            pageShift.snapTo(dir * 40f)
+            pageAlpha.snapTo(0.25f)
+            launch { pageAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
+            pageShift.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
+        }
+
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = pageShift.value.dp.toPx()
+                    alpha = pageAlpha.value
+                }
+        ) {
         // 閉じたパネルも消えるアニメーションの間は描くので、全パネルを回す（v0.13.0〜）
         panels.forEach { panel ->
             key(panel.id) {
@@ -255,6 +288,21 @@ fun LauncherScreen(vm: LauncherViewModel, onOpenHomeSettings: () -> Unit) {
             }
         }
 
+        }
+
+        // ページの点（2 ページ以上のときだけ。ナビゲーションバーの上）
+        if (pages.count > 1) {
+            PageIndicator(
+                current = pages.current,
+                count = pages.count,
+                onSelect = { vm.switchPage(it) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = (insetB + 6f).dp)
+                    .zIndex(50_000f)
+            )
+        }
+
         // 起動アニメーションの幕（パネルより手前）
         BootIntroOverlay(intro, Modifier.zIndex(100_000f))
     }
@@ -304,6 +352,8 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             val newApps by vm.newApps.collectAsStateWithLifecycle()
             val categories by vm.categories.collectAsStateWithLifecycle()
             val drawerSettings by vm.settings.collectAsStateWithLifecycle()
+            val drawerPages by vm.pages.collectAsStateWithLifecycle()
+            val drawerScope by vm.favoriteScope.collectAsStateWithLifecycle()
             DrawerPanel(
                 apps = apps,
                 newApps = newApps,
@@ -316,7 +366,13 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     toggleFavorite = vm::toggleFavorite,
                     uninstall = { vm.uninstall(it) },
                     openAppInfo = { vm.openAppInfo(it) },
-                    setHidden = vm::setAppHidden
+                    setHidden = vm::setAppHidden,
+                    // 2 ページ以上のときは、どちらのお気に入りに入るかを書いておく
+                    favoriteTarget = when {
+                        drawerPages.count <= 1 -> null
+                        drawerScope == FavoriteScope.PAGE -> "P${drawerPages.current + 1} 専用"
+                        else -> "共通"
+                    }
                 ),
                 showCategoryTabs = drawerSettings.drawerCategoryTabs
             )
@@ -353,6 +409,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             val systemPowerSave by vm.systemPowerSave.collectAsStateWithLifecycle()
             val presets by vm.presets.collectAsStateWithLifecycle()
             val carMode by vm.carMode.collectAsStateWithLifecycle()
+            val settingsPages by vm.pages.collectAsStateWithLifecycle()
             val presetActions = remember(vm) {
                 PresetActions(
                     save = vm::savePreset, apply = vm::applyPreset, delete = vm::deletePreset, rename = vm::renamePreset,
@@ -368,6 +425,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                 presets = presets,
                 presetActions = presetActions,
                 carMode = carMode,
+                pages = settingsPages,
                 actions = SettingsActions(
                     setBlurEnabled = { vm.setBlurEnabled(it) },
                     setBlurRadius = { vm.setBlurRadius(it) },
@@ -412,7 +470,10 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setPowerSaveAuto = { vm.setPowerSaveAuto(it) },
                     setBootIntro = { vm.setBootIntro(it) },
                     setBootIntroSound = { vm.setBootIntroSound(it) },
-                    playBootIntro = vm::playBootIntro
+                    playBootIntro = vm::playBootIntro,
+                    switchPage = { vm.switchPage(it) },
+                    addPage = { vm.addPage() },
+                    deleteCurrentPage = { vm.deleteCurrentPage() }
                 )
             )
         }
@@ -666,6 +727,8 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             val categories by vm.categories.collectAsStateWithLifecycle()
             val badges by vm.notificationCounts.collectAsStateWithLifecycle()
             val groups by vm.favoriteGroups.collectAsStateWithLifecycle()
+            val favPages by vm.pages.collectAsStateWithLifecycle()
+            val favScope by vm.favoriteScope.collectAsStateWithLifecycle()
             FavoritesPanel(
                 favorites = favorites,
                 grid = settings.favoritesGrid,
@@ -683,7 +746,10 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     openAppInfo = { vm.openAppInfo(it) },
                     groups = groups,
                     setGroup = vm::setFavoriteGroup,
-                    renameGroup = vm::renameFavoriteGroup
+                    renameGroup = vm::renameFavoriteGroup,
+                    pageNumber = if (favPages.count > 1) favPages.current + 1 else null,
+                    pageScope = favScope == FavoriteScope.PAGE,
+                    setPageScope = { vm.setFavoriteScope(if (it) FavoriteScope.PAGE else FavoriteScope.SHARED) }
                 )
             )
         }

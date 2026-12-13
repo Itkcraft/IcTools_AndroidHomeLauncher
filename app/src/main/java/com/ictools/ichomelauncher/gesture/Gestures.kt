@@ -24,6 +24,9 @@ enum class GestureType(val id: String, val label: String, val onBackground: Bool
                 SWIPE_UP -> GestureAction.OPEN_TERMINAL
                 PINCH_OUT -> GestureAction.CLOSE_FOCUSED
                 LONG_PRESS -> GestureAction.OPEN_SETTINGS
+                // v0.25.0〜 空いた所の左右スワイプでページを切り替える（指を左へ＝次のページ）
+                SWIPE_LEFT -> GestureAction.PAGE_NEXT
+                SWIPE_RIGHT -> GestureAction.PAGE_PREV
                 else -> GestureAction.NONE
             }
         }
@@ -77,6 +80,8 @@ enum class GestureAction(val id: String, val label: String) {
     ROTATE_PORTRAIT("rotate_portrait", "rotate: portrait"),
     ROTATE_AUTO("rotate_auto", "rotate: auto"),
     LAYOUT_NEXT_PRESET("layout_next_preset", "next preset"),
+    PAGE_NEXT("page_next", "page: next"),   // v0.25.0〜 ページ
+    PAGE_PREV("page_prev", "page: previous"),
     MEDIA_PLAY_PAUSE("media_play_pause", "media play/pause"),
     MEDIA_NEXT("media_next", "media next"),
     MEDIA_PREVIOUS("media_previous", "media previous"),

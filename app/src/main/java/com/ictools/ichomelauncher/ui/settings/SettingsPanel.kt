@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ictools.ichomelauncher.BuildConfig
 import com.ictools.ichomelauncher.DisplayRates
+import com.ictools.ichomelauncher.PageInfo
+import com.ictools.ichomelauncher.data.PanelRepository
 import com.ictools.ichomelauncher.data.Appearance
 import com.ictools.ichomelauncher.data.UiSoundEvent
 import com.ictools.ichomelauncher.data.UiSoundSettings
@@ -120,7 +122,11 @@ class SettingsActions(
     // v0.24.0〜
     val setBootIntro: (Boolean) -> Unit = {},
     val setBootIntroSound: (Boolean) -> Unit = {},
-    val playBootIntro: () -> Unit = {}
+    val playBootIntro: () -> Unit = {},
+    // ページ（v0.25.0〜）
+    val switchPage: (Int) -> Unit = {},
+    val addPage: () -> Unit = {},
+    val deleteCurrentPage: () -> Unit = {}
 )
 
 /** 省電力モードの今の状態（v0.14.1〜） */
@@ -140,7 +146,8 @@ fun SettingsPanel(
     power: PowerSaveInfo = PowerSaveInfo(),
     presets: List<LayoutPreset> = emptyList(),
     presetActions: PresetActions = PresetActions(),
-    carMode: CarMode = CarMode()
+    carMode: CarMode = CarMode(),
+    pages: PageInfo = PageInfo(0, 1)
 ) {
     // 項目が増えたので、5 つのタブに分ける（v0.14.0〜）
     var tab by rememberSaveable { mutableStateOf(SettingsTab.DISPLAY) }
@@ -177,7 +184,7 @@ fun SettingsPanel(
                     SettingsTab.DISPLAY -> DisplayTab(settings, blurAvailable, permissions, rates, actions, power)
                     SettingsTab.CONTROL -> ControlTab(settings, blurAvailable, permissions, rates, actions)
                     SettingsTab.SOUND -> SoundTab(settings, blurAvailable, permissions, rates, actions)
-                    SettingsTab.PANELS -> PanelsTab(settings, blurAvailable, permissions, rates, actions, presets, presetActions, carMode)
+                    SettingsTab.PANELS -> PanelsTab(settings, blurAvailable, permissions, rates, actions, presets, presetActions, carMode, pages)
                     SettingsTab.INFO -> InfoTab(settings, blurAvailable, permissions, rates, actions)
                 }
             }
@@ -418,8 +425,12 @@ private fun ColumnScope.PanelsTab(
     actions: SettingsActions,
     presets: List<LayoutPreset>,
     presetActions: PresetActions,
-    carMode: CarMode
+    carMode: CarMode,
+    pages: PageInfo
 ) {
+    // ---- ページ（v0.25.0〜） ----
+    Spacer(Modifier.height(12.dp))
+    PageSection(pages, actions)
     // ---- 画面プリセット（v0.18.0〜） ----
     Spacer(Modifier.height(12.dp))
     PresetSection(presets, presetActions)
@@ -883,5 +894,38 @@ private fun LicenseViewer() {
         }
         Spacer(Modifier.height(8.dp))
         Text(text, fontSize = 10.sp, lineHeight = 13.sp, color = IhlColors.TextDim)
+    }
+}
+
+/** ページ（v0.25.0〜）：今のページ・ページを足す・今のページを消す */
+@Composable
+private fun PageSection(pages: PageInfo, actions: SettingsActions) {
+    SectionHeader("ページ")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("今のページ", Modifier.weight(1f))
+        Text("<", color = if (pages.current > 0) IhlColors.Accent else IhlColors.TextDim,
+            modifier = Modifier.clickable(enabled = pages.current > 0) { actions.switchPage(pages.current - 1) }.padding(horizontal = 10.dp, vertical = 4.dp))
+        Text("${pages.current + 1} / ${pages.count}", color = IhlColors.Accent)
+        Text(">", color = if (pages.current < pages.count - 1) IhlColors.Accent else IhlColors.TextDim,
+            modifier = Modifier.clickable(enabled = pages.current < pages.count - 1) { actions.switchPage(pages.current + 1) }.padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+    Text(
+        "ページごとにパネルの配置（縦・横それぞれ）を持てます。空いた所を左右にスワイプ、画面の下の点をタップ、ターミナルの page コマンド、Pad で切り替え。画面プリセットは今のページに当てはまります",
+        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+    )
+    Spacer(Modifier.height(4.dp))
+    if (pages.count < PanelRepository.MAX_PAGES) {
+        WireButton("ページを足す（${pages.count + 1} ページ目）", onClick = actions.addPage)
+    } else {
+        Text("ページは ${PanelRepository.MAX_PAGES} つまでです", color = IhlColors.TextDim, fontSize = 11.sp)
+    }
+    if (pages.count > 1) {
+        Spacer(Modifier.height(6.dp))
+        // 押し間違えで配置が消えないよう、2 回押しで消す（ページが変わったら取り消し）
+        var confirm by remember(pages) { mutableStateOf(false) }
+        WireButton(if (confirm) "もう一度押すと ${pages.current + 1} ページ目を消します" else "今のページを消す（${pages.current + 1} ページ目）") {
+            if (confirm) { confirm = false; actions.deleteCurrentPage() } else confirm = true
+        }
+        Text("消したページの配置と、そのページ専用のお気に入りは元に戻せません（共通のお気に入りはそのまま）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
     }
 }

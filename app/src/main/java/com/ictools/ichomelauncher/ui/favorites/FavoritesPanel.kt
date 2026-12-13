@@ -81,8 +81,23 @@ class FavoriteActions(
     // お気に入り専用のグループ（v0.14.0〜）
     val groups: Map<String, String> = emptyMap(),              // AppEntry.key → グループ名
     val setGroup: (AppEntry, String?) -> Unit = { _, _ -> },   // null はグループなし
-    val renameGroup: (String, String) -> Unit = { _, _ -> }
+    val renameGroup: (String, String) -> Unit = { _, _ -> },
+    // ページ専用のお気に入り（v0.25.0〜）。pageNumber が null なら（1 ページだけのとき）切り替えの行を出さない
+    val pageNumber: Int? = null,                               // 今のページ（1 始まり）
+    val pageScope: Boolean = false,                            // true なら「このページ」を表示中
+    val setPageScope: (Boolean) -> Unit = {}
 )
+
+/** 「共通」「このページ」の切り替え（選んでいる方を強調色にする） */
+@Composable
+private fun ScopeTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (selected) IhlColors.Accent else IhlColors.TextDim,
+        fontSize = 11.sp,
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 3.dp)
+    )
+}
 
 /** グループに入れていないアプリのタブ名 */
 private const val NO_GROUP = "その他"
@@ -148,6 +163,14 @@ fun FavoritesPanel(
     }
 
     Column(Modifier.fillMaxSize().padding(start = 6.dp, top = 2.dp, end = 6.dp)) {
+        // ---- 共通／このページ（v0.25.0〜。2 ページ以上のときだけ） ----
+        actions.pageNumber?.let { page ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                ScopeTab("共通", selected = !actions.pageScope) { actions.setPageScope(false) }
+                Text("|", color = IhlColors.TextDim, fontSize = 11.sp)
+                ScopeTab("このページ（P$page）", selected = actions.pageScope) { actions.setPageScope(true) }
+            }
+        }
         // ---- ヘッダー：件数　< 種類 >　表示切り替え ----
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("${shown.size} apps", color = IhlColors.TextDim, fontSize = 11.sp, modifier = Modifier.weight(1f))
@@ -176,7 +199,11 @@ fun FavoritesPanel(
         if (favorites.isEmpty()) {
             Text("no favorites", color = IhlColors.TextDim)
             Text(
-                "Apps パネルでアプリを長押し、またはターミナルで fav add <アプリ名> で追加できます",
+                if (actions.pageScope) {
+                    "このページ専用のお気に入りはまだありません。この表示のまま Apps パネルでアプリを長押し →「お気に入りに追加」、またはターミナルで fav add <アプリ名> で、このページに入ります"
+                } else {
+                    "Apps パネルでアプリを長押し、またはターミナルで fav add <アプリ名> で追加できます"
+                },
                 color = IhlColors.TextDim, fontSize = 11.sp, lineHeight = 15.sp
             )
             return@Column

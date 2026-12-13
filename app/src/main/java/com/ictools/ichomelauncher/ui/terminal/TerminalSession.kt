@@ -39,6 +39,8 @@ interface TerminalHost {
     fun setPowerSaveAuto(on: Boolean)
     /** 画面の向き（rotate コマンド。v0.21.0〜）。引数は auto / landscape / portrait / toggle、null なら今の状態。戻り値は表示する文 */
     fun rotate(mode: String?): String
+    /** ページ（page コマンド。v0.25.0〜）。引数は 番号 / next / prev / add / del [番号]、null なら今のページ。戻り値は表示する文 */
+    fun page(args: String?): String = "page: unsupported"
     /** パネルを閉じる。固定中で閉じられなければ false */
     fun closePanel(id: String): Boolean
     fun memos(): List<Memo>
@@ -102,7 +104,7 @@ class TerminalSession(
             "memo", "memos", "clock", "calendar", "status", "network", "net", "favorites", "favs", "fav", "pad",
             "uninstall", "info", "new",
             "camera", "assist", "light", "ls", "cd", "pwd", "cp", "mv", "mkdir", "rm", "find",
-            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "heading", "hdg", "games", "game", "weather", "wx", "track", "trip", "dash", "eco", "video", "yt", "preset", "web", "hidden", "drives", "widgets", "rotate", "rot", "?",
+            "calc", "g", "br", "alias", "unalias", "timer", "alarm", "vol", "bright", "sound", "pattern", "html", "compass", "speed", "spd", "heading", "hdg", "games", "game", "weather", "wx", "track", "trip", "dash", "eco", "video", "yt", "preset", "web", "hidden", "drives", "widgets", "rotate", "rot", "page", "?",
             "clear", "close", "exit", "version"
         )
 
@@ -210,6 +212,7 @@ class TerminalSession(
                 "trip" -> { print("usage: trip reset"); return }
                 "eco" -> { print(host.powerSaveStatus()); return }
                 "rotate", "rot" -> { print(host.rotate(null)); return }
+                "page" -> { print(host.page(null)); return }
                 "dash" -> { host.applyDashboard(); print("dashboard layout"); return }
                 "preset" -> {
                     val names = host.presetNames()
@@ -300,6 +303,7 @@ class TerminalSession(
                 "auto off" -> { host.setPowerSaveAuto(false); print("eco: auto off") }
                 else -> print("usage: eco [on|off|auto on|auto off]")
             }
+            "page" -> print(host.page(argument))
             "rotate", "rot" -> when (argument.trim().lowercase()) {
                 "auto", "a" -> print(host.rotate("auto"))
                 "land", "landscape", "l", "横" -> print(host.rotate("landscape"))

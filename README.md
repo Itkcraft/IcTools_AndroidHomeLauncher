@@ -4,7 +4,7 @@
 
 - ホーム画面上の表示名：**IHL**
 - パッケージ名：`com.ictools.ichomelauncher`
-- バージョン：**v0.24.0**（ベータ版）
+- バージョン：**v0.25.0**（ベータ版）
 - 作者：IcTools
 - 対応 OS：Android 12（API 31）以降／縦・横画面（設定「画面の向き」で 自動回転に従う／横に固定／縦に固定。横に固定なら回転ロック中でも横。`rotate` コマンドやジェスチャー・Pad からも切り替えられる）
 
@@ -19,6 +19,7 @@
   - タイトルバーの `⋮` から位置・サイズを固定できる（固定中のパネルは閉じられない）
   - グリッド（スナップ）モード：移動・リサイズでグリッドに吸着、全パネルを一度に揃えることも可能
   - 縦画面と横画面で配置を別々に保存。初めて使う向きは、もう一方の向きの配置を画面に合わせて引き継ぐ
+  - ページ（v0.25.0〜）：パネルの配置をページごとに持てる（最大 9 ページ）。空いた所を左右にスワイプ、画面の下の点をタップ、ターミナルの `page`、Pad で切り替え。ページの追加・削除は 設定 → パネル か `page add` / `page del`
   - ダッシュボード配置：ターミナル・速度メーター・コンパス・時計を画面いっぱいに並べる（横画面は 3 列）
   - 位置・サイズ・開閉・重なり順を保存し、再起動後も復元
 - 背景ジェスチャー（スワイプ・ダブルタップ・長押し）と画面全体のピンチにアクションを割り当て可能
@@ -36,6 +37,7 @@
 - 稼働状況パネル：RAM・バッテリー・発熱・ストレージ・稼働時間・最近使ったアプリ
 - 通信パネル：Wi-Fi／モバイルの接続状態・電波強度・リンク速度・SSID
 - お気に入りパネル：よく使うアプリをグリッド／リストで表示、長押しドラッグで並び替え、種類で絞り込み（`< 種類 >` か左右スワイプで切り替え、設定で ON/OFF）
+  - 全ページ共通のお気に入りと、ページ専用のお気に入り（v0.25.0〜）：2 ページ以上あると上に「共通 | このページ（P番号）」が出て切り替えられる。Apps パネルの「お気に入りに追加」とターミナルの `fav` は今選んでいる方に入る。専用のお気に入りがあるページに切り替えると自動で「このページ」になる
   - お気に入り専用のグループ：長押しメニュー →「グループに入れる」で作成・名前の変更。グループが 1 つでもあるとタブはグループ単位になる（グループなしのアプリは「その他」）
   - 未読の通知の数をアイコンの右上に表示（要「通知へのアクセス」）
   - 長押ししてそのまま離すとメニュー：アプリのショートカット（最大 4 つ。IHL を既定のホームアプリにしているときだけ）、お気に入りから外す、アプリ情報
@@ -116,6 +118,7 @@
 | `hidden` | Hidden パネル（隠したアプリ）を開く |
 | `drives` | Drives パネル（ドライブ記録）を開く |
 | `widgets` | Widgets パネル（ウィジェットの追加・管理）を開く |
+| `page [番号\|next\|prev\|add\|del 番号]` | ページ。引数なしで今のページ。番号・next・prev で切り替え、add で足す、del で消す（番号なしは今のページ） |
 | `rotate [auto\|land\|port\|toggle]` / `rot` | 画面の向き。引数なしで今の状態。land＝横に固定、port＝縦に固定、toggle＝横と縦を切り替え |
 | `preset [名前]` | 画面プリセットの一覧／呼び出し。`preset save <名前>` で保存、`preset rm <名前>` で削除 |
 | `video [URL]` / `yt [URL]` | 動画パネルを開く。YouTube の URL を付けるとパネルで流す |
@@ -153,14 +156,14 @@
 |---|---|---|
 | `swipe_up` | 背景 | `open_terminal` |
 | `swipe_down` | 背景 | `none` |
-| `swipe_left` | 背景 | `none` |
-| `swipe_right` | 背景 | `none` |
+| `swipe_left` | 背景 | `page_next`（v0.25.0〜） |
+| `swipe_right` | 背景 | `page_prev`（v0.25.0〜） |
 | `double_tap` | 背景 | `none` |
 | `long_press` | 背景 | `open_settings` |
 | `pinch_in` | 画面全体 | `none` |
 | `pinch_out` | 画面全体 | `close_focused` |
 
-選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_video` / `open_hidden` / `open_drives` / `open_widgets` / `open_compass` / `open_speed` / `open_heading` / `open_games` / `open_weather` / `open_track` / `layout_dash` / `layout_next_preset` / `rotate_toggle` / `rotate_landscape` / `rotate_portrait` / `rotate_auto` / `new_memo` / `close_focused` / `close_all`
+選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_video` / `open_hidden` / `open_drives` / `open_widgets` / `open_compass` / `open_speed` / `open_heading` / `open_games` / `open_weather` / `open_track` / `layout_dash` / `layout_next_preset` / `page_next` / `page_prev` / `rotate_toggle` / `rotate_landscape` / `rotate_portrait` / `rotate_auto` / `new_memo` / `close_focused` / `close_all`
 
 - 画面端のシステムジェスチャー領域（ホーム・戻る）で始まったスワイプは無視します
 - Pad パネルでは、背景とは別に tap / swipe（上下左右）/ double_tap / long_press の割り当てを設定できます（設定パネルの「タッチパッド」）

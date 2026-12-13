@@ -208,6 +208,7 @@ class SettingsRepository(private val context: Context) {
     private val keyBlurRadius = floatPreferencesKey("blur_radius_dp")
     private val keySmoke = floatPreferencesKey("smoke_percent")
     private val keyGestures = stringPreferencesKey("gesture_map")
+    private val keyGesturesPagesMigrated = booleanPreferencesKey("gestures_pages_v025")
     private val keyPadGestures = stringPreferencesKey("pad_gesture_map")
     private val keyFavoritesGrid = booleanPreferencesKey("favorites_grid")
     private val keyFavoritesTabs = booleanPreferencesKey("favorites_category_tabs")
@@ -452,6 +453,27 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setFavoritesGrid(grid: Boolean) {
         context.ihlDataStore.edit { it[keyFavoritesGrid] = grid }
+    }
+
+    /**
+     * v0.25.0 の移行（1 回だけ）：背景の左右スワイプが「なし」のままなら、ページの切り替えを割り当てる。
+     * 前から自分で何か割り当てていた人の設定は変えない
+     */
+    suspend fun migrateGesturesForPages() {
+        context.ihlDataStore.edit { prefs ->
+            if (prefs[keyGesturesPagesMigrated] == true) return@edit
+            prefs[keyGesturesPagesMigrated] = true
+            val raw = prefs[keyGestures] ?: return@edit
+            val stored = runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrNull() ?: return@edit
+            val updated = stored.toMutableMap()
+            if ((stored[GestureType.SWIPE_LEFT.id] ?: GestureAction.NONE.id) == GestureAction.NONE.id) {
+                updated[GestureType.SWIPE_LEFT.id] = GestureAction.PAGE_NEXT.id
+            }
+            if ((stored[GestureType.SWIPE_RIGHT.id] ?: GestureAction.NONE.id) == GestureAction.NONE.id) {
+                updated[GestureType.SWIPE_RIGHT.id] = GestureAction.PAGE_PREV.id
+            }
+            prefs[keyGestures] = json.encodeToString(updated)
+        }
     }
 
     suspend fun setGestures(map: Map<GestureType, GestureAction>) {
