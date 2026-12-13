@@ -101,6 +101,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -1809,6 +1810,43 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val uiSounds = UiSounds(application, viewModelScope)
 
     fun playSound(event: UiSoundEvent) = uiSounds.play(event)
+
+    // ---- 起動アニメーション（v0.24.0〜） ----
+
+    // 流すたびに 1 増える番号（画面はこれが変わったら流す。0 は「まだ流していない」）
+    private val _bootIntro = MutableStateFlow(0)
+    val bootIntro: StateFlow<Int> = _bootIntro.asStateFlow()
+
+    /** 起動アニメーションを流す（設定の「今すぐ再生」から。ON/OFF に関係なく流す） */
+    fun playBootIntro() {
+        _bootIntro.value += 1
+    }
+
+    /** 起動アニメーションのタイプ音（設定でタイプ音が ON のとき。操作音の ON/OFF とは別） */
+    fun playBootType() {
+        if (settings.value.bootIntroSound) uiSounds.preview(UiSoundEvent.TYPE)
+    }
+
+    fun setBootIntro(enabled: Boolean) = viewModelScope.launch { settingsRepository.setBootIntro(enabled) }
+    fun setBootIntroSound(enabled: Boolean) = viewModelScope.launch { settingsRepository.setBootIntroSound(enabled) }
+
+    /**
+     * スマホが起動し直したかを調べ、起動後はじめてなら起動アニメーションを流す。
+     * 端末の起動回数（Settings.Global.BOOT_COUNT）を前回の値と比べる。
+     * 前回の値が無い（入れたばかり）ときは覚えるだけで流さない。
+     * 起動回数は設定の書き出しに入らないよう、DataStore ではなく別の SharedPreferences に置く
+     */
+    private suspend fun checkBootIntro() {
+        val count = runCatching {
+            android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+        }.getOrDefault(-1)
+        if (count < 0) return
+        val prefs = app.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
+        val last = prefs.getInt(KEY_LAST_BOOT_COUNT, -1)
+        if (last == count) return
+        prefs.edit().putInt(KEY_LAST_BOOT_COUNT, count).apply()
+        if (last >= 0 && settingsRepository.settings.first().bootIntro) playBootIntro()
+    }
     fun previewSound(event: UiSoundEvent) = uiSounds.preview(event)
     fun setSounds(s: UiSoundSettings) = viewModelScope.launch { settingsRepository.setSounds(s) }
 
@@ -1993,6 +2031,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             app.registerReceiver(carReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         }
         viewModelScope.launch { _carMode.value = carModeRepository.load() }
+        // スマホの起動後はじめてなら起動アニメーション（v0.24.0〜）
+        viewModelScope.launch { checkBootIntro() }
         // 操作音の設定が変わったら読み込み直す（差し替えた音だけ）
         viewModelScope.launch {
             settings.map { it.sounds }.distinctUntilChanged().collect { uiSounds.apply(it) }
@@ -2029,5 +2069,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         uiSounds.release()
         visualizer.close()
         super.onCleared()
+    }
+
+    private companion object {
+        const val BOOT_PREFS = "boot_intro"
+        const val KEY_LAST_BOOT_COUNT = "last_boot_count"
     }
 }

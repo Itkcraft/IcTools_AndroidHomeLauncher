@@ -116,7 +116,11 @@ class SettingsActions(
     val setSpeedShowStats: (Boolean) -> Unit = {},   // v0.20.0〜
     // v0.14.1〜
     val setPowerSave: (Boolean) -> Unit = {},
-    val setPowerSaveAuto: (Boolean) -> Unit = {}
+    val setPowerSaveAuto: (Boolean) -> Unit = {},
+    // v0.24.0〜
+    val setBootIntro: (Boolean) -> Unit = {},
+    val setBootIntroSound: (Boolean) -> Unit = {},
+    val playBootIntro: () -> Unit = {}
 )
 
 /** 省電力モードの今の状態（v0.14.1〜） */
@@ -304,6 +308,25 @@ private fun ColumnScope.DisplayTab(
         ToggleButton(settings.padTrail) { actions.setPadTrail(it) }
     }
     Text("Pad パネルで指でなぞった跡を光の線で残します", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+
+    // ---- 起動アニメーション（v0.24.0〜） ----
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("起動アニメーション", Modifier.weight(1f))
+        ToggleButton(settings.bootIntro) { actions.setBootIntro(it) }
+    }
+    Text(
+        "スマホを起動したあと、最初に IHL を出したときに流します。「IcTools Home Launcher」がホログラム風に打ち出され、置いてあるパネルが順番に現れます。画面をタップで飛ばせます",
+        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+    )
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("起動アニメーションの音", Modifier.weight(1f))
+        ToggleButton(settings.bootIntroSound) { actions.setBootIntroSound(it) }
+    }
+    Text("文字を打つたびにタイプ音を鳴らします（操作音の ON/OFF とは別。音量と音の差し替えは「音」タブ）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+    Spacer(Modifier.height(4.dp))
+    WireButton("起動アニメーションを今すぐ再生", onClick = actions.playBootIntro)
 }
 
 /** 操作：ジェスチャー・アシスタント・タッチパッド */

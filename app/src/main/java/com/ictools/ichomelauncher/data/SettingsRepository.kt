@@ -166,6 +166,8 @@ data class LauncherSettings(
     val speedShowStats: Boolean = true,            // 速度メーターの数値一覧（MAX・AVG など）を出す（v0.20.0〜）
     val powerSave: Boolean = false,               // 省電力モードを手動で ON（v0.14.1〜）
     val powerSaveAuto: Boolean = true,            // 端末のバッテリーセーバー中は省電力モードにする（v0.14.1〜）
+    val bootIntro: Boolean = true,                // スマホの起動後、最初に IHL を出したとき起動アニメーションを流す（v0.24.0〜）
+    val bootIntroSound: Boolean = true,           // 起動アニメーションのタイプ音（v0.24.0〜。操作音の ON/OFF とは別）
     val sounds: UiSoundSettings = UiSoundSettings()
 ) {
     /** 端末の最大で動かすか（ゲームパネルの表示用） */
@@ -236,6 +238,8 @@ class SettingsRepository(private val context: Context) {
     private val keyPhoneMount = stringPreferencesKey("phone_mount")
     private val keySpeedScale = stringPreferencesKey("speed_scale")
     private val keySpeedStats = booleanPreferencesKey("speed_show_stats")
+    private val keyBootIntro = booleanPreferencesKey("boot_intro")
+    private val keyBootIntroSound = booleanPreferencesKey("boot_intro_sound")
     private val keySoundsEnabled = booleanPreferencesKey("ui_sounds_enabled")
     private val keySoundsVolume = floatPreferencesKey("ui_sounds_volume")
     private val keySoundsCustom = stringPreferencesKey("ui_sounds_custom")
@@ -294,6 +298,8 @@ class SettingsRepository(private val context: Context) {
             speedShowStats = this[keySpeedStats] ?: true,
             powerSave = this[keyPowerSave] ?: false,
             powerSaveAuto = this[keyPowerSaveAuto] ?: true,
+            bootIntro = this[keyBootIntro] ?: true,
+            bootIntroSound = this[keyBootIntroSound] ?: true,
             sounds = UiSoundSettings(
                 enabled = this[keySoundsEnabled] ?: false,
                 volume = (this[keySoundsVolume] ?: 0.6f).coerceIn(0f, 1f),
@@ -414,6 +420,16 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setBorderSweep(enabled: Boolean) {
         context.ihlDataStore.edit { it[keyBorderSweep] = enabled }
+    }
+
+    /** 起動アニメーション（v0.24.0〜） */
+    suspend fun setBootIntro(enabled: Boolean) {
+        context.ihlDataStore.edit { it[keyBootIntro] = enabled }
+    }
+
+    /** 起動アニメーションのタイプ音（v0.24.0〜） */
+    suspend fun setBootIntroSound(enabled: Boolean) {
+        context.ihlDataStore.edit { it[keyBootIntroSound] = enabled }
     }
 
     suspend fun setMusicPulse(enabled: Boolean) {

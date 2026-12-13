@@ -22,7 +22,8 @@ enum class UiSoundEvent(val id: String, val label: String) {
     OPEN("open", "パネルを開く"),
     CLOSE("close", "パネルを閉じる"),
     LAUNCH("launch", "アプリを起動"),
-    SELECT("select", "コントローラーで選ぶ");
+    SELECT("select", "コントローラーで選ぶ"),
+    TYPE("type", "起動アニメーションの文字");   // v0.24.0〜
 
     companion object {
         fun fromId(id: String): UiSoundEvent? = entries.firstOrNull { it.id == id }
@@ -161,6 +162,23 @@ class UiSounds(context: Context, private val scope: CoroutineScope) {
             UiSoundEvent.LAUNCH -> tone(0.05f, 784f, 784f, 0.16f) + tone(0.08f, 1175f, 1175f, 0.16f)
             // ごく短いクリック
             UiSoundEvent.SELECT -> tone(0.025f, 1400f, 1400f, 0.12f)
+            // キーを打つような乾いた短い音（雑音＋高い音）
+            UiSoundEvent.TYPE -> keyClick(0.03f)
+        }
+
+        /** タイプ音：決まった並びの雑音に高い音を混ぜ、すぐ減衰させる（毎回同じ音になるよう乱数の種を固定） */
+        private fun keyClick(seconds: Float): FloatArray {
+            val n = (RATE * seconds).toInt()
+            val out = FloatArray(n)
+            val rnd = java.util.Random(7L)
+            for (i in 0 until n) {
+                val sec = i.toDouble() / RATE
+                val env = exp(-140.0 * sec).toFloat()
+                val noise = rnd.nextFloat() * 2f - 1f
+                val ping = sin(2.0 * PI * 2300.0 * sec).toFloat()
+                out[i] = (noise * 0.45f + ping * 0.35f) * env
+            }
+            return out
         }
 
         /** 周波数を from → to に動かしながら seconds 秒鳴らす */

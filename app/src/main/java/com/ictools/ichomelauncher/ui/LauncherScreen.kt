@@ -15,6 +15,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.keyframes
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ictools.ichomelauncher.ui.boot.BootIntroController
+import com.ictools.ichomelauncher.ui.boot.BootIntroOverlay
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -158,16 +165,48 @@ fun LauncherScreen(vm: LauncherViewModel, onOpenHomeSettings: () -> Unit) {
         }
         // 音楽の強さ（v0.14.0〜）。ここでは値を読まず、枠を描くときだけ読む（毎回の再構成を避ける）
         val musicLevel = vm.musicLevel.collectAsStateWithLifecycle()
+        // ---- 起動アニメーション（v0.24.0〜） ----
+        // 番号が変わったら、画面が前に出ている（ロック画面の裏でない）のを待ってから流す
+        val intro = remember { BootIntroController() }
+        val introToken by vm.bootIntro.collectAsStateWithLifecycle()
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val currentPanels by rememberUpdatedState(panels)
+        LaunchedEffect(introToken) {
+            if (introToken == 0) return@LaunchedEffect
+            lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+            intro.run(
+                // 開いているパネルを上から順（同じくらいの高さなら左から）に出す
+                panelOrder = {
+                    currentPanels.filter { it.isOpen }
+                        .sortedWith(compareBy({ Math.round(it.yDp / 40f) }, { it.xDp }))
+                        .map { it.id }
+                },
+                onType = vm::playBootType
+            )
+        }
+
         // 閉じたパネルも消えるアニメーションの間は描くので、全パネルを回す（v0.13.0〜）
         panels.forEach { panel ->
             key(panel.id) {
                 val appear = remember { Animatable(if (panel.isOpen && !animations) 1f else 0f) }
-                LaunchedEffect(panel.isOpen, animations) {
-                    val target = if (panel.isOpen) 1f else 0f
-                    if (animations) {
-                        appear.animateTo(target, tween(if (panel.isOpen) 220 else 150, easing = FastOutSlowInEasing))
-                    } else {
-                        appear.snapTo(target)
+                // 起動アニメーション中は、順番が来るまで隠しておく
+                val held = intro.holds(panel.id)
+                val introReveal = intro.running && !held
+                LaunchedEffect(panel.isOpen, animations, held) {
+                    val target = if (panel.isOpen && !held) 1f else 0f
+                    when {
+                        held -> appear.snapTo(0f)
+                        // 起動アニメーションで出すときは、ホログラムのようにちらついてから出す
+                        introReveal && panel.isOpen -> appear.animateTo(1f, keyframes {
+                            durationMillis = 420
+                            0.55f at 70
+                            0.12f at 130
+                            0.8f at 210
+                            0.45f at 270
+                            1f at 420
+                        })
+                        animations -> appear.animateTo(target, tween(if (panel.isOpen) 220 else 150, easing = FastOutSlowInEasing))
+                        else -> appear.snapTo(target)
                     }
                 }
                 // 毎フレームの値はレイヤーでだけ読み、描くかどうかだけをここで決める
@@ -215,6 +254,9 @@ fun LauncherScreen(vm: LauncherViewModel, onOpenHomeSettings: () -> Unit) {
                 }
             }
         }
+
+        // 起動アニメーションの幕（パネルより手前）
+        BootIntroOverlay(intro, Modifier.zIndex(100_000f))
     }
 }
 
@@ -367,7 +409,10 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     exportSettings = vm::exportSettings,
                     importSettings = vm::importSettings,
                     setPowerSave = { vm.setPowerSave(it) },
-                    setPowerSaveAuto = { vm.setPowerSaveAuto(it) }
+                    setPowerSaveAuto = { vm.setPowerSaveAuto(it) },
+                    setBootIntro = { vm.setBootIntro(it) },
+                    setBootIntroSound = { vm.setBootIntroSound(it) },
+                    playBootIntro = vm::playBootIntro
                 )
             )
         }
