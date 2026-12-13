@@ -466,7 +466,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     release = vm::releaseWeather,
                     refresh = vm::refreshWeather,
                     onPermissionResult = vm::refreshPermissions,
-                    openLocationSettings = { vm.startActivitySafely(Permissions.locationSettingsIntent()); Unit },
+                    openLocationSettings = { vm.startActivitySafely(Permissions.locationSettingsIntent()) },
                     openAppInfo = openAppInfo
                 )
             }
@@ -487,7 +487,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     release = vm::releaseMotion,
                     resetTrip = vm::resetTrip,
                     onPermissionResult = vm::onMotionPermissionResult,
-                    openLocationSettings = { vm.startActivitySafely(Permissions.locationSettingsIntent()); Unit },
+                    openLocationSettings = { vm.startActivitySafely(Permissions.locationSettingsIntent()) },
                     openAppInfo = openAppInfo
                 )
             }
@@ -520,7 +520,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     release = vm::releaseMotion,
                     resetTrip = vm::resetTrip,
                     onPermissionResult = vm::onMotionPermissionResult,
-                    openLocationSettings = { vm.startActivitySafely(Permissions.locationSettingsIntent()); Unit },
+                    openLocationSettings = { vm.startActivitySafely(Permissions.locationSettingsIntent()) },
                     openAppInfo = openAppInfo
                 )
             }

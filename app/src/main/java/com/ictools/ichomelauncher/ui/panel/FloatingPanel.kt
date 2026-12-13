@@ -261,8 +261,3 @@ fun FloatingPanel(
     }
 }
 
-/** パネル本体の標準的な内側余白付きコンテナ */
-@Composable
-fun PanelBody(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier.fillMaxSize().padding(8.dp)) { content() }
-}

@@ -116,9 +116,6 @@ class AudioEffects private constructor(context: Context) {
         _state.value = _state.value.copy(sessions = sessions)
     }
 
-    /** 指定パッケージが EQ 用のセッションを通知しているか */
-    fun sessionOf(packageName: String): Int? = _state.value.sessions[packageName]
-
     /** 全セッションに現在の設定を適用する（無効なら Equalizer を解放） */
     private fun applyAll() {
         if (!loaded) return

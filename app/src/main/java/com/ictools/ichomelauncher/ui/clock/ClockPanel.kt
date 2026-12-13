@@ -53,9 +53,13 @@ fun ClockPanel(animate: Boolean = true) {
             delay(1000 - now % 1000)
         }
     }
-    val time = remember(now) { SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(now)) }
-    val date = remember(now / 60_000) { SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date(now)) }
-    val day = remember(now / 60_000) { SimpleDateFormat("EEEE", Locale.getDefault()).format(Date(now)) }
+    // 書式は一度だけ作って使い回す（v0.22.0〜。以前は毎秒作り直していた）
+    val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+    val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()) }
+    val dayFormat = remember { SimpleDateFormat("EEEE", Locale.getDefault()) }
+    val time = remember(now) { timeFormat.format(Date(now)) }
+    val date = remember(now / 60_000) { dateFormat.format(Date(now)) }
+    val day = remember(now / 60_000) { dayFormat.format(Date(now)) }
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
         // 等幅 8 文字（HH:mm:ss）が幅に収まり、かつ時刻・日付・曜日の 3 行が高さに収まる大きさ

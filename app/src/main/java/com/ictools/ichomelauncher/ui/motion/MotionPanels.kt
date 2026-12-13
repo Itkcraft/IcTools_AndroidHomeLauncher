@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -145,6 +146,8 @@ fun CompassPanel(state: MotionState, permissions: PermissionState, actions: Moti
         // 中の Row / Column から参照できるよう、パネル内の大きさを先に取り出しておく
         val boxW = maxWidth.value
         val boxH = maxHeight.value
+        // 端末の文字の大きさ設定（数値一覧の行の高さの見積もりに使う）
+        val fontScale = LocalDensity.current.fontScale
         // 右側の文字に十分な幅がとれるときだけ横並び（v0.11.1〜：文字の折り返し・切れ対策）
         val sideDial = sideDialSize(boxW, boxH)
         if (sideDial != null) {
@@ -317,17 +320,29 @@ fun SpeedPanel(
                 SpeedGauge(state, Modifier.size(max(0f, min(boxW, boxH)).dp).then(gaugeTouch), fixedMax)
             }
         } else if (sideDial != null) {
+            // 横並び：右の数値一覧（8 行）の下に trip reset が入りきるときだけボタンを出す（v0.21.1〜）
+            val showButton = boxH >= statsHeight(8, fontScale) + RESET_BUTTON_H * fontScale + 6f
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 SpeedGauge(state, Modifier.size(sideDial.dp).then(gaugeTouch), fixedMax)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    SpeedStats(state, twoColumns = false, actions = actions)
+                    SpeedStats(state, twoColumns = false, actions = actions, showResetButton = showButton)
                 }
             }
         } else {
+            // 縦並び：先に数値一覧の高さをとり、残りにメーターを入れる（v0.21.1〜）。
+            // 以前はメーターを高さの 62% で固定していたため、低いパネルでは一覧の下の trip reset が
+            // 途中で切れて、枠の上の線だけが見えていた。ボタンを入れるとメーターが小さくなりすぎるときは
+            // ボタンを省く（trip reset はメーターの長押しでもできる）
+            val twoColumns = boxW >= 220f
+            val statsH = statsHeight(if (twoColumns) 4 else 8, fontScale)
+            val buttonH = RESET_BUTTON_H * fontScale + 6f
+            val showButton = boxH - statsH - buttonH >= GAUGE_MIN_WITH_BUTTON
+            val room = boxH - statsH - (if (showButton) buttonH else 0f)
+            val gauge = max(0f, min(boxW, min(boxH * 0.62f, room)))
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                SpeedGauge(state, Modifier.size(min(boxW, boxH * 0.62f).dp).then(gaugeTouch), fixedMax)
-                Column(Modifier.fillMaxWidth()) { SpeedStats(state, twoColumns = boxW >= 220f, actions = actions) }
+                SpeedGauge(state, Modifier.size(gauge.dp).then(gaugeTouch), fixedMax)
+                Column(Modifier.fillMaxWidth()) { SpeedStats(state, twoColumns = twoColumns, actions = actions, showResetButton = showButton) }
             }
         }
     }
@@ -335,7 +350,7 @@ fun SpeedPanel(
 
 /** 速度の数値一覧（2 列にできる幅なら 2 列） */
 @Composable
-private fun SpeedStats(state: MotionState, twoColumns: Boolean, actions: MotionActions) {
+private fun SpeedStats(state: MotionState, twoColumns: Boolean, actions: MotionActions, showResetButton: Boolean = true) {
     val items = listOf(
         "MAX" to "%.0f km/h".format(state.maxKmh),
         "AVG" to "%.0f km/h".format(state.avgKmh),
@@ -356,9 +371,20 @@ private fun SpeedStats(state: MotionState, twoColumns: Boolean, actions: MotionA
     } else {
         items.forEach { (k, v) -> InfoLine(k, v) }
     }
-    Spacer(Modifier.height(6.dp))
-    WireButton("trip reset", onClick = actions.resetTrip)
+    if (showResetButton) {
+        Spacer(Modifier.height(6.dp))
+        WireButton("trip reset", onClick = actions.resetTrip)
+    }
 }
+
+/** 数値一覧 [rows] 行分の高さ（dp）の見積もり。1 行はテーマの行の高さ 18sp */
+private fun statsHeight(rows: Int, fontScale: Float): Float = rows * 18f * fontScale
+
+/** trip reset ボタンの高さ（dp、文字 18sp ＋上下の余白 12dp）の見積もり。文字の倍率をかけて使う */
+private const val RESET_BUTTON_H = 30f
+
+/** trip reset ボタンを出すときに、メーターに最低限残す大きさ（dp） */
+private const val GAUGE_MIN_WITH_BUTTON = 100f
 
 /**
  * 速度の弧メーター（左下から右下まで 240°）。目盛りの上限は最高速度に合わせて 60/120/180/240 で切り替える。

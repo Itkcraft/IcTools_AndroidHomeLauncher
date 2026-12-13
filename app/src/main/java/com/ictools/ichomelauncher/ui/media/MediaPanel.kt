@@ -171,10 +171,37 @@ fun MediaPanel(state: MediaPanelState, actions: MediaActions) {
             h >= 460.dp && w >= 220.dp -> MediaLayout.BIG_ART
             else -> MediaLayout.COMPACT
         }
+        // 各形で Queue / EQ のタブを出せるか（形の中の判定と同じ条件）
+        val wideSideTabs = w >= 620.dp
+        val wideTabsBelow = !wideSideTabs && h >= 300.dp + visualizerHeight
+        val bigArtSize = minOf(w - 40.dp, h * 0.36f, 260.dp)
+        val bigArtTabs = h >= bigArtSize + 330.dp + visualizerHeight
+        val compactTabs = h >= TABS_MIN_PANEL_HEIGHT + visualizerHeight
+        val tabsVisible = when (layout) {
+            MediaLayout.WIDE -> wideSideTabs || wideTabsBelow
+            MediaLayout.BIG_ART -> bigArtTabs
+            MediaLayout.COMPACT -> compactTabs
+            MediaLayout.MINI, MediaLayout.STRIP -> false
+        }
+        // タブが見えないときは、左にスワイプでキューの画面、右にスワイプで再生画面に戻る（v0.22.0〜）
+        val queuePage = !tabsVisible && state.settings.showQueue
+        var page by rememberSaveable { mutableStateOf(MediaPage.PLAYER) }
+        val shownPage = if (queuePage) page else MediaPage.PLAYER
+        SlideTabContent(
+            target = shownPage,
+            order = MediaPage.entries,
+            modifier = Modifier
+                .fillMaxSize()
+                .swipeToSwitch(enabled = queuePage) { step -> page = if (step > 0) MediaPage.QUEUE else MediaPage.PLAYER }
+        ) { p ->
+            if (p == MediaPage.QUEUE) {
+                QueuePage(media, actions) { page = MediaPage.PLAYER }
+                return@SlideTabContent
+            }
         when (layout) {
             MediaLayout.WIDE -> {
                 // 横長：アート｜曲情報と操作｜（十分に広ければ）キュー／EQ
-                val sideTabs = w >= 620.dp
+                val sideTabs = wideSideTabs
                 val artSize = minOf(h - 20.dp, w * (if (sideTabs) 0.3f else 0.4f))
                 Row(
                     Modifier.fillMaxSize().padding(start = 10.dp, top = 8.dp, end = 10.dp, bottom = 12.dp),
@@ -184,7 +211,7 @@ fun MediaPanel(state: MediaPanelState, actions: MediaActions) {
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                         // 縦に余裕があれば、曲情報の下にタブも出す
-                        val tabsBelow = !sideTabs && h >= 300.dp + visualizerHeight
+                        val tabsBelow = wideTabsBelow
                         NowPlaying(state, media, actions, tint, centered = false, showTabs = tabsBelow, compactHint = false)
                     }
                     if (sideTabs) {
@@ -197,8 +224,8 @@ fun MediaPanel(state: MediaPanelState, actions: MediaActions) {
             }
             MediaLayout.BIG_ART -> {
                 // 縦長：アートを大きく上に
-                val artSize = minOf(w - 40.dp, h * 0.36f, 260.dp)
-                val showTabs = h >= artSize + 330.dp + visualizerHeight
+                val artSize = bigArtSize
+                val showTabs = bigArtTabs
                 Column(
                     Modifier.fillMaxSize().padding(start = 10.dp, top = 12.dp, end = 10.dp, bottom = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -212,7 +239,7 @@ fun MediaPanel(state: MediaPanelState, actions: MediaActions) {
             MediaLayout.STRIP -> StripPlayer(state, media, actions, tint, w, h)
             MediaLayout.COMPACT -> {
                 // パネルが低いときは Queue / EQ を出さない（はみ出して途中で切れるため）
-                val showTabs = h >= TABS_MIN_PANEL_HEIGHT + visualizerHeight
+                val showTabs = compactTabs
                 Column(Modifier.fillMaxSize().padding(start = 10.dp, top = 8.dp, end = 10.dp, bottom = 4.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         AlbumArt(media, 56.dp, tint, actions.openPlayer)
@@ -223,6 +250,27 @@ fun MediaPanel(state: MediaPanelState, actions: MediaActions) {
                 }
             }
         }
+        }
+    }
+}
+
+/** 再生画面とキューの画面（タブが出せない小さいパネル用、v0.22.0〜） */
+private enum class MediaPage { PLAYER, QUEUE }
+
+/** キューの画面（パネル全体）。見出しの「← 再生」を押すか右にスワイプで再生画面に戻る */
+@Composable
+private fun QueuePage(media: MediaInfo?, actions: MediaActions, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(start = 10.dp, top = 6.dp, end = 10.dp, bottom = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("[Queue]", color = IhlColors.Accent, modifier = Modifier.weight(1f))
+            Text(
+                "← 再生",
+                color = IhlColors.TextDim,
+                modifier = Modifier.clickable(onClick = onBack).padding(start = 8.dp, top = 2.dp, bottom = 2.dp)
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(IhlColors.Line))
+        Box(Modifier.weight(1f).fillMaxWidth()) { QueueView(media, actions.skipToQueueItem) }
     }
 }
 
@@ -271,7 +319,7 @@ private fun ColumnScope.NowPlaying(
     } else if (compactHint) {
         Spacer(Modifier.weight(1f))
         Text(
-            "パネルを広げると Queue / EQ を表示します",
+            if (state.settings.showQueue) "左にスワイプで Queue（広げると EQ も表示）" else "パネルを広げると Queue / EQ を表示します",
             color = IhlColors.TextDim,
             fontSize = 9.sp,
             maxLines = 1,
@@ -579,13 +627,13 @@ private fun Controls(media: MediaInfo?, tint: Color, actions: MediaActions) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             ControlButton(ControlIcon.PREVIOUS, 40.dp, tint, actions.previous)
-            if (showSkip10 && media != null) {
+            if (showSkip10) {
                 ControlButton(ControlIcon.BACK10, 36.dp, tint, onClick = {
                     actions.seek((media.currentPosition() - 10_000).coerceAtLeast(0))
                 })
             }
             ControlButton(if (media?.isPlaying == true) ControlIcon.PAUSE else ControlIcon.PLAY, 52.dp, tint, actions.playPause, primary = true)
-            if (showSkip10 && media != null) {
+            if (showSkip10) {
                 ControlButton(ControlIcon.FORWARD10, 36.dp, tint, onClick = {
                     actions.seek((media.currentPosition() + 10_000).coerceAtMost(media.durationMs))
                 })

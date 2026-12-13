@@ -903,6 +903,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    /**
+     * 新しく開くパネル（メモ・ウィジェット）を、開いているパネルとなるべく重ならない場所へ移す（v0.21.1〜）。
+     * 画面を 16dp 刻みで調べ、重なる面積が最小の位置を選ぶ（同じなら元の位置に近い方）。
+     * 以前は画面の中央付近に決め打ちで置いていたため、ほかのパネルの上に重なっていた。
+     * どこにも空きが無いときは、いちばん重なりの少ない位置になる。
+     */
+    private fun inFreeSpot(p: PanelState): PanelState {
+        if (screenWidth <= 0f || screenHeight <= 0f) return p
+        val open = _panels.value.filter { it.isOpen && it.id != p.id }
+        val left = insetLeft
+        val top = if (insetTop > 0f) insetTop else 0f
+        val maxX = screenWidth - insetRight - p.widthDp
+        val maxY = screenHeight - insetBottom - p.heightDp
+        if (maxX < left || maxY < top) return p
+        // 2 つの矩形が重なる面積
+        fun overlap(x: Float, y: Float): Float = open.sumOf { o ->
+            val w = min(x + p.widthDp, o.xDp + o.widthDp) - max(x, o.xDp)
+            val h = min(y + p.heightDp, o.yDp + o.heightDp) - max(y, o.yDp)
+            if (w > 0f && h > 0f) (w * h).toDouble() else 0.0
+        }.toFloat()
+        var bestX = p.xDp
+        var bestY = p.yDp
+        var bestArea = overlap(p.xDp, p.yDp)
+        var bestDist = 0f
+        if (bestArea <= 0f) return p
+        val step = 16f
+        var y = top
+        while (y <= maxY) {
+            var x = left
+            while (x <= maxX) {
+                val area = overlap(x, y)
+                val dist = abs(x - p.xDp) + abs(y - p.yDp)
+                if (area < bestArea || (area == bestArea && dist < bestDist)) {
+                    bestArea = area; bestDist = dist; bestX = x; bestY = y
+                }
+                x += step
+            }
+            y += step
+        }
+        return clamp(p.copy(xDp = bestX, yDp = bestY))
+    }
+
     /** 新しいメモを作ってパネルを開く */
     fun newMemo(text: String = "") {
         if (!loaded) return
@@ -911,7 +953,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _memos.value = _memos.value + (memo.id to memo)
         val panelId = PanelIds.memoPanelId(memo.id)
         val count = _panels.value.count { PanelIds.isMemo(it.id) }
-        _panels.value = _panels.value + memoPanelAt(panelId, count)
+        _panels.value = _panels.value + inFreeSpot(memoPanelAt(panelId, count))
         bringToFront(panelId)
         saveMemosNow()
         persist()
@@ -1039,7 +1081,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { widgetRepository.save(_widgets.value) }
         val panelId = PanelIds.widgetPanelId(id)
         val count = _panels.value.count { PanelIds.isWidget(it.id) }
-        _panels.value = _panels.value + widgetPanelAt(panelId, count)
+        _panels.value = _panels.value + inFreeSpot(widgetPanelAt(panelId, count))
         bringToFront(panelId)
         persist()
     }
