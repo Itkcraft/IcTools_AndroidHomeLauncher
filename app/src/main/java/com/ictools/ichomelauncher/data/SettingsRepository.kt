@@ -61,7 +61,9 @@ enum class VisualizerMode(val id: String, val label: String) {
 data class MediaSettings(
     val showQueue: Boolean = true,
     val visualizerEnabled: Boolean = true,
-    val visualizerMode: VisualizerMode = VisualizerMode.WAVEFORM
+    val visualizerMode: VisualizerMode = VisualizerMode.WAVEFORM,
+    // Media パネルで拾わないアプリ（パッケージ名。v0.26.0〜）
+    val ignoredApps: Set<String> = emptySet()
 )
 
 /**
@@ -228,6 +230,7 @@ class SettingsRepository(private val context: Context) {
     private val keyShowQueue = booleanPreferencesKey("media_show_queue")
     private val keyVisualizer = booleanPreferencesKey("media_visualizer")
     private val keyVisualizerMode = stringPreferencesKey("media_visualizer_mode")
+    private val keyMediaIgnored = stringPreferencesKey("media_ignored_apps")
     private val keyHighRefresh = booleanPreferencesKey("high_refresh_rate")   // v0.14.0 まで（読むだけ）
     private val keyRefreshMode = stringPreferencesKey("refresh_rate_mode")
     private val keyPowerSave = booleanPreferencesKey("power_save")
@@ -269,7 +272,10 @@ class SettingsRepository(private val context: Context) {
         val media = MediaSettings(
             showQueue = this[keyShowQueue] ?: true,
             visualizerEnabled = this[keyVisualizer] ?: true,
-            visualizerMode = VisualizerMode.fromId(this[keyVisualizerMode])
+            visualizerMode = VisualizerMode.fromId(this[keyVisualizerMode]),
+            ignoredApps = this[keyMediaIgnored]?.let { raw ->
+                runCatching { json.decodeFromString<List<String>>(raw).toSet() }.getOrNull()
+            } ?: emptySet()
         )
         return LauncherSettings(
             background = background,
@@ -357,6 +363,7 @@ class SettingsRepository(private val context: Context) {
             it[keyShowQueue] = m.showQueue
             it[keyVisualizer] = m.visualizerEnabled
             it[keyVisualizerMode] = m.visualizerMode.id
+            it[keyMediaIgnored] = json.encodeToString(m.ignoredApps.sorted())
         }
     }
 

@@ -410,6 +410,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             val presets by vm.presets.collectAsStateWithLifecycle()
             val carMode by vm.carMode.collectAsStateWithLifecycle()
             val settingsPages by vm.pages.collectAsStateWithLifecycle()
+            val mediaApps by vm.mediaApps.collectAsStateWithLifecycle()
             val presetActions = remember(vm) {
                 PresetActions(
                     save = vm::savePreset, apply = vm::applyPreset, delete = vm::deletePreset, rename = vm::renamePreset,
@@ -426,6 +427,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                 presetActions = presetActions,
                 carMode = carMode,
                 pages = settingsPages,
+                mediaApps = mediaApps,
                 actions = SettingsActions(
                     setBlurEnabled = { vm.setBlurEnabled(it) },
                     setBlurRadius = { vm.setBlurRadius(it) },

@@ -75,6 +75,9 @@ data class MediaInfo(
     }
 }
 
+/** Media パネルで見かけたアプリ（設定の「拾うアプリ」の一覧用。v0.26.0〜） */
+data class MediaApp(val packageName: String, val label: String)
+
 /** 保存する前回のメディア情報（アートワークは別ファイル） */
 @Serializable
 private data class SavedMedia(
@@ -100,6 +103,7 @@ class MediaRepository(context: Context, private val scope: CoroutineScope) {
     private val handler = Handler(Looper.getMainLooper())
     private val json = Json { ignoreUnknownKeys = true }
     private val keySaved = stringPreferencesKey("last_media")
+    private val keySeenApps = stringPreferencesKey("media_seen_apps")
     private val artFile = File(appContext.filesDir, "last_media_art.png")
 
     private val _media = MutableStateFlow<MediaInfo?>(null)
@@ -109,6 +113,17 @@ class MediaRepository(context: Context, private val scope: CoroutineScope) {
 
     private var started = false
     private var controllers: List<MediaController> = emptyList()
+
+    // 拾わないアプリを除く前の、全部のセッション（設定を変えたときに選び直すため）
+    private var allControllers: List<MediaController> = emptyList()
+
+    // 拾わないアプリ（パッケージ名。設定から渡される）
+    @Volatile private var ignored: Set<String> = emptySet()
+
+    private val _knownApps = MutableStateFlow<List<MediaApp>>(emptyList())
+
+    /** メディアのセッションを作ったことのあるアプリ（見かけた順） */
+    val knownApps: StateFlow<List<MediaApp>> = _knownApps.asStateFlow()
     private var current: MediaController? = null
     private var saveJob: Job? = null
     private var savedArtKey: String? = null
@@ -128,10 +143,23 @@ class MediaRepository(context: Context, private val scope: CoroutineScope) {
     }
 
     init {
+        // 見かけたアプリの一覧を読み込んでおく（ラベルはその場で引き直す）
+        scope.launch {
+            val raw = appContext.ihlDataStore.data.first()[keySeenApps] ?: return@launch
+            val pkgs = runCatching { json.decodeFromString<List<String>>(raw) }.getOrNull() ?: return@launch
+            val loaded = pkgs.map { MediaApp(it, labelOf(it)) }
+            _knownApps.value = (loaded + _knownApps.value).distinctBy { it.packageName }
+            // 読み込む前に新しく見かけたアプリがあれば、まとめて書き直す
+            if (_knownApps.value.size > pkgs.size) {
+                val all = _knownApps.value.map { it.packageName }
+                appContext.ihlDataStore.edit { it[keySeenApps] = json.encodeToString(all) }
+            }
+        }
         // 前回の曲情報を読み込んでおく（セッションが無くても表示できるように）
         scope.launch {
             val raw = appContext.ihlDataStore.data.first()[keySaved] ?: return@launch
             val saved = runCatching { json.decodeFromString<SavedMedia>(raw) }.getOrNull() ?: return@launch
+            if (saved.packageName in ignored) return@launch
             val art = withContext(Dispatchers.IO) {
                 runCatching { BitmapFactory.decodeFile(artFile.path)?.asImageBitmap() }.getOrNull()
             }
@@ -163,6 +191,7 @@ class MediaRepository(context: Context, private val scope: CoroutineScope) {
         runCatching { sessionManager.removeOnActiveSessionsChangedListener(sessionsListener) }
         controllers.forEach { runCatching { it.unregisterCallback(controllerCallback) } }
         controllers = emptyList()
+        allControllers = emptyList()
         current = null
         started = false
         markInactive()
@@ -175,9 +204,35 @@ class MediaRepository(context: Context, private val scope: CoroutineScope) {
 
     private fun setControllers(list: List<MediaController>) {
         controllers.forEach { runCatching { it.unregisterCallback(controllerCallback) } }
-        controllers = list
-        list.forEach { it.registerCallback(controllerCallback, handler) }
+        allControllers = list
+        rememberApps(list.map { it.packageName })
+        // 設定で外したアプリのセッションは見ない（v0.26.0〜）
+        controllers = list.filter { it.packageName !in ignored }
+        controllers.forEach { it.registerCallback(controllerCallback, handler) }
         selectAndUpdate()
+    }
+
+    /** 拾わないアプリを設定する。表示中の曲がそのアプリのものなら消して、残りのセッションから選び直す */
+    fun setIgnored(packages: Set<String>) {
+        handler.post {
+            if (packages == ignored) return@post
+            ignored = packages
+            if (_media.value?.packageName in packages) {
+                _media.value = null
+                scope.launch { appContext.ihlDataStore.edit { it.remove(keySaved) } }
+            }
+            if (started) setControllers(allControllers)
+        }
+    }
+
+    /** セッションを作ったアプリを一覧に足して保存する（初めて見たアプリがあるときだけ） */
+    private fun rememberApps(packages: List<String>) {
+        val known = _knownApps.value.map { it.packageName }.toSet()
+        val fresh = packages.distinct().filter { it !in known }
+        if (fresh.isEmpty()) return
+        _knownApps.value = _knownApps.value + fresh.map { MediaApp(it, labelOf(it)) }
+        val all = _knownApps.value.map { it.packageName }
+        scope.launch { appContext.ihlDataStore.edit { it[keySeenApps] = json.encodeToString(all) } }
     }
 
     /**

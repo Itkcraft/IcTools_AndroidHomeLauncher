@@ -31,6 +31,7 @@ import com.ictools.ichomelauncher.data.VideoRef
 import com.ictools.ichomelauncher.data.VideoRepository
 import com.ictools.ichomelauncher.data.LauncherSettings
 import com.ictools.ichomelauncher.data.MediaInfo
+import com.ictools.ichomelauncher.data.MediaApp
 import com.ictools.ichomelauncher.data.MediaRepository
 import com.ictools.ichomelauncher.data.Memo
 import com.ictools.ichomelauncher.data.MemoRepository
@@ -352,6 +353,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** 再生中のメディア */
     val media: StateFlow<MediaInfo?> = mediaRepository.media
+
+    /** メディアのセッションを作ったことのあるアプリ（設定の「拾うアプリ」用。v0.26.0〜） */
+    val mediaApps: StateFlow<List<MediaApp>> = mediaRepository.knownApps
 
     private val _events = MutableStateFlow<List<CalendarEvent>>(emptyList())
 
@@ -2227,6 +2231,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { checkBootIntro() }
         // 背景の左右スワイプにページの切り替えを割り当てる（v0.25.0 の 1 回だけの移行）
         viewModelScope.launch { settingsRepository.migrateGesturesForPages() }
+        // Media パネルで拾わないアプリ（v0.26.0〜）
+        viewModelScope.launch {
+            rawSettings.map { it.media.ignoredApps }.distinctUntilChanged().collect { mediaRepository.setIgnored(it) }
+        }
         // 操作音の設定が変わったら読み込み直す（差し替えた音だけ）
         viewModelScope.launch {
             settings.map { it.sounds }.distinctUntilChanged().collect { uiSounds.apply(it) }

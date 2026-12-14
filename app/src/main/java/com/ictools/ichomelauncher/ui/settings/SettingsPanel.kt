@@ -48,6 +48,7 @@ import com.ictools.ichomelauncher.BuildConfig
 import com.ictools.ichomelauncher.DisplayRates
 import com.ictools.ichomelauncher.PageInfo
 import com.ictools.ichomelauncher.data.PanelRepository
+import com.ictools.ichomelauncher.data.MediaApp
 import com.ictools.ichomelauncher.data.Appearance
 import com.ictools.ichomelauncher.data.UiSoundEvent
 import com.ictools.ichomelauncher.data.UiSoundSettings
@@ -147,7 +148,8 @@ fun SettingsPanel(
     presets: List<LayoutPreset> = emptyList(),
     presetActions: PresetActions = PresetActions(),
     carMode: CarMode = CarMode(),
-    pages: PageInfo = PageInfo(0, 1)
+    pages: PageInfo = PageInfo(0, 1),
+    mediaApps: List<MediaApp> = emptyList()
 ) {
     // 項目が増えたので、5 つのタブに分ける（v0.14.0〜）
     var tab by rememberSaveable { mutableStateOf(SettingsTab.DISPLAY) }
@@ -183,7 +185,7 @@ fun SettingsPanel(
                 when (t) {
                     SettingsTab.DISPLAY -> DisplayTab(settings, blurAvailable, permissions, rates, actions, power)
                     SettingsTab.CONTROL -> ControlTab(settings, blurAvailable, permissions, rates, actions)
-                    SettingsTab.SOUND -> SoundTab(settings, blurAvailable, permissions, rates, actions)
+                    SettingsTab.SOUND -> SoundTab(settings, blurAvailable, permissions, rates, actions, mediaApps)
                     SettingsTab.PANELS -> PanelsTab(settings, blurAvailable, permissions, rates, actions, presets, presetActions, carMode, pages)
                     SettingsTab.INFO -> InfoTab(settings, blurAvailable, permissions, rates, actions)
                 }
@@ -385,7 +387,8 @@ private fun ColumnScope.SoundTab(
     blurAvailable: Boolean,
     permissions: PermissionState,
     rates: DisplayRates,
-    actions: SettingsActions
+    actions: SettingsActions,
+    mediaApps: List<MediaApp>
 ) {
     // ---- 操作音（v0.13.0〜） ----
     SectionHeader("操作音")
@@ -411,6 +414,31 @@ private fun ColumnScope.SoundTab(
             options = VisualizerMode.entries.map { it.label to it },
             onSelect = { actions.setMediaSettings(media.copy(visualizerMode = it)) }
         )
+    }
+    // ---- 拾うアプリ（v0.26.0〜） ----
+    Spacer(Modifier.height(10.dp))
+    Text("Media に出すアプリ", color = IhlColors.Accent, fontSize = 12.sp)
+    Text(
+        "再生したことのあるアプリが並びます。OFF にしたアプリは Media パネルに出さず、再生ボタンなどの操作の対象にもしません（Telegram の音声メッセージなど）",
+        color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp
+    )
+    // 外したアプリは、一覧にまだ無くても（入れ直し前など）並べて戻せるようにする
+    val rows = mediaApps + media.ignoredApps.filter { pkg -> mediaApps.none { it.packageName == pkg } }.map { MediaApp(it, it) }
+    if (rows.isEmpty()) {
+        Text("まだありません（何か再生すると並びます）", color = IhlColors.TextDim, fontSize = 11.sp)
+    }
+    rows.forEach { app ->
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(app.label, maxLines = 1)
+                if (app.label != app.packageName) Text(app.packageName, color = IhlColors.TextDim, fontSize = 9.sp, maxLines = 1)
+            }
+            ToggleButton(app.packageName !in media.ignoredApps) { on ->
+                val next = if (on) media.ignoredApps - app.packageName else media.ignoredApps + app.packageName
+                actions.setMediaSettings(media.copy(ignoredApps = next))
+            }
+        }
     }
 }
 
