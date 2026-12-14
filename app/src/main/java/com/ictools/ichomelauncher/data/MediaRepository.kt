@@ -180,10 +180,19 @@ class MediaRepository(context: Context, private val scope: CoroutineScope) {
         selectAndUpdate()
     }
 
-    /** 再生中のセッションを優先し、無ければ最近使われたセッションを表示対象にする */
+    /**
+     * 表示・操作の対象にするセッションを選ぶ。
+     * 再生中のセッション → 今表示しているアプリのセッション → 曲情報のあるセッション → 最初のセッション の順。
+     * v0.25.1〜 止まっているときは今表示しているアプリを優先する（前は一覧の先頭を選んでいたため、
+     * 表示は YouTube なのに、操作やタップは曲情報の無い別のアプリ（Amazon Music など）に向いていた）
+     */
     private fun selectAndUpdate() {
+        val shownPackage = _media.value?.packageName
         val playing = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-        current = playing ?: controllers.firstOrNull()
+        current = playing
+            ?: controllers.firstOrNull { it.packageName == shownPackage }
+            ?: controllers.firstOrNull { hasTrackInfo(it) }
+            ?: controllers.firstOrNull()
         val c = current
         if (c == null) {
             markInactive()
@@ -193,10 +202,13 @@ class MediaRepository(context: Context, private val scope: CoroutineScope) {
         // 曲情報が空のセッション（再生前など）は前回の表示を残す
         val prev = _media.value
         if (info.title.isEmpty() && info.artist.isEmpty() && prev != null) {
-            _media.value = if (prev.packageName == info.packageName) {
-                prev.copy(isPlaying = info.isPlaying, active = true)
+            if (prev.packageName == info.packageName) {
+                _media.value = prev.copy(isPlaying = info.isPlaying, active = true)
             } else {
-                prev.copy(isPlaying = false, active = false)
+                // 表示しているのは別のアプリの曲なので、このセッションは操作の対象にしない
+                // （タップでは表示中のアプリを開き、再生ボタンはシステムのメディアボタンとして送る）
+                current = null
+                _media.value = prev.copy(isPlaying = false, active = false)
             }
             return
         }
@@ -209,6 +221,14 @@ class MediaRepository(context: Context, private val scope: CoroutineScope) {
         _media.value = _media.value?.let {
             it.copy(isPlaying = false, positionMs = it.currentPosition(), positionUpdatedAt = SystemClock.elapsedRealtime(), active = false)
         }
+    }
+
+    /** 曲名かアーティスト名を持っているセッションか */
+    private fun hasTrackInfo(c: MediaController): Boolean {
+        val meta = c.metadata ?: return false
+        return !meta.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrEmpty() ||
+            !meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).isNullOrEmpty() ||
+            !meta.getString(MediaMetadata.METADATA_KEY_ARTIST).isNullOrEmpty()
     }
 
     private fun toInfo(c: MediaController): MediaInfo {
@@ -318,10 +338,13 @@ class MediaRepository(context: Context, private val scope: CoroutineScope) {
 
     /** 再生中（または最後に再生した）アプリの画面を開く。開けたら true */
     fun openPlayer(): Boolean {
-        current?.sessionActivity?.let { pi ->
+        // 表示しているアプリと同じセッションのときだけ、そのセッションの画面を開く（v0.25.1〜）
+        val shownPackage = _media.value?.packageName
+        val c = current?.takeIf { shownPackage == null || it.packageName == shownPackage }
+        c?.sessionActivity?.let { pi ->
             if (runCatching { PendingIntents.send(appContext, pi) }.isSuccess) return true
         }
-        val pkg = current?.packageName ?: _media.value?.packageName ?: return false
+        val pkg = shownPackage ?: c?.packageName ?: return false
         val launch = appContext.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         return runCatching {
             appContext.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
