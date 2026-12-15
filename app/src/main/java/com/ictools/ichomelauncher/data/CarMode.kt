@@ -17,7 +17,8 @@ data class CarMode(
     val deviceAddress: String = "",    // 車の Bluetooth アドレス（空なら未設定）
     val deviceName: String = "",       // 表示用の名前（選んだときの名前）
     val preset: String = "",           // つながったときに呼び出すプリセット名
-    val restore: Boolean = true        // 切れたら元の配置に戻す
+    val restore: Boolean = true,       // 切れたら元の配置に戻す
+    val rotateLandscape: Boolean = true // つながったら横に固定し、切れたら元の向きに戻す（v0.27.0〜）
 )
 
 /** 車モードの設定と「つながる前の配置」の保存 */
@@ -26,6 +27,14 @@ class CarModeRepository(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
     private val keyMode = stringPreferencesKey("car_mode")
     private val keySnapshot = stringPreferencesKey("car_snapshot")
+    // つながる前の画面の向き（ScreenOrientation の id。v0.27.0〜）
+    private val keyOrientation = stringPreferencesKey("car_orientation_before")
+
+    suspend fun loadOrientationBefore(): String? = context.ihlDataStore.data.first()[keyOrientation]
+
+    suspend fun saveOrientationBefore(id: String?) {
+        context.ihlDataStore.edit { if (id == null) it.remove(keyOrientation) else it[keyOrientation] = id }
+    }
 
     suspend fun load(): CarMode {
         val raw = context.ihlDataStore.data.first()[keyMode] ?: return CarMode()

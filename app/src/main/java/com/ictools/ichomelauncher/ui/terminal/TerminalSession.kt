@@ -149,12 +149,17 @@ class TerminalSession(
         host.onHistoryChanged(emptyList())
     }
 
+    // これまでにログへ出した行の数（runQuiet が新しく出た行を数えるため）
+    private var printedCount = 0
+
     private fun print(vararg text: String) {
+        printedCount += text.size
         lines.addAll(text.map { TerminalLine(it) })
         trim()
     }
 
     private fun printAction(text: String, action: () -> Unit) {
+        printedCount++
         lines.add(TerminalLine(text, action))
         trim()
     }
@@ -163,8 +168,20 @@ class TerminalSession(
         if (lines.size > MAX_LOG_LINES) lines.removeRange(0, lines.size - MAX_LOG_LINES)
     }
 
-    /** 1 行分の入力を実行する */
-    fun execute(rawInput: String) {
+    /**
+     * ジェスチャーから 1 行のコマンドを実行する（v0.27.0〜）。入力履歴には残さず、
+     * すぐに出た結果の最後の 1 行を返す（後から出る結果は、ターミナルのログにだけ残る）
+     */
+    fun runQuiet(rawInput: String): String? {
+        val before = printedCount
+        execute(rawInput, quiet = true)
+        // 1 行目はプロンプトの写しなので除く（ログが上限で削られても数で数える）
+        val added = (printedCount - before - 1).coerceIn(0, lines.size)
+        return lines.takeLast(added).lastOrNull { it.text.isNotBlank() }?.text
+    }
+
+    /** 1 行分の入力を実行する（quiet = true なら入力履歴に残さない） */
+    fun execute(rawInput: String, quiet: Boolean = false) {
         val input = rawInput.replace('\u3000', ' ').trim()
         print("$PROMPT $input".trimEnd())
 
@@ -180,11 +197,13 @@ class TerminalSession(
         }
         if (input.isEmpty()) return
 
-        // 同じコマンドの連続は1件にまとめる
-        if (history.lastOrNull() != input) history.add(input)
-        if (history.size > MAX_HISTORY) history.removeRange(0, history.size - MAX_HISTORY)
-        host.onHistoryChanged(history.toList())
-        host.onCommandRun(input)
+        // 同じコマンドの連続は1件にまとめる（ジェスチャーからの実行は残さない）
+        if (!quiet) {
+            if (history.lastOrNull() != input) history.add(input)
+            if (history.size > MAX_HISTORY) history.removeRange(0, history.size - MAX_HISTORY)
+            host.onHistoryChanged(history.toList())
+            host.onCommandRun(input)
+        }
 
         // 1 語目が短縮コマンドなら置き換える（1 段だけ）
         val expanded = expandAlias(input)

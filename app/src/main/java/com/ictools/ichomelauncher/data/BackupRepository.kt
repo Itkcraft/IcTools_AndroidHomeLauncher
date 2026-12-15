@@ -137,6 +137,6 @@ class BackupRepository(private val context: Context) {
         private const val FORMAT = 1
 
         /** 端末ごとに違うので書き出さない・読み込みで上書きしない値（ウィジェットの番号、車モードで残した元の配置） */
-        val DEVICE_ONLY_KEYS = setOf("widgets", "car_snapshot")
+        val DEVICE_ONLY_KEYS = setOf("widgets", "car_snapshot", "car_orientation_before", "pinned_shortcuts")
     }
 }

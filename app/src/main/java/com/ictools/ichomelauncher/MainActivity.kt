@@ -165,9 +165,20 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        // IHL を見ている最中にホームボタンが押されたか（Launcher3 と同じ見分け方：
+        // 画面にフォーカスがあり、別のアプリから戻ってきた（BROUGHT_TO_FRONT）のではない）
+        val alreadyOnHome = hasWindowFocus() &&
+            intent.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_HOME) &&
+            (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0
         super.onNewIntent(intent)
-        // ホームボタンで再度呼ばれた場合は何もしない。共有から来たときは動画パネルで流す（v0.17.0〜）
-        handleVideoIntent(intent)
+        // 共有から来たときは動画パネルで流す（v0.17.0〜）
+        if (intent.hasExtra(EXTRA_VIDEO_TEXT)) {
+            handleVideoIntent(intent)
+        } else if (alreadyOnHome) {
+            // 設定に合わせて 1 ページ目に戻る・パネルを閉じる（v0.27.0〜）
+            viewModel.onHomePressed()
+        }
     }
 
     /**

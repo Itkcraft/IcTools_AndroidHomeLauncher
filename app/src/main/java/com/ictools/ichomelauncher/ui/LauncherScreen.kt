@@ -354,6 +354,7 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
             val drawerSettings by vm.settings.collectAsStateWithLifecycle()
             val drawerPages by vm.pages.collectAsStateWithLifecycle()
             val drawerScope by vm.favoriteScope.collectAsStateWithLifecycle()
+            val pinned by vm.pinnedShortcuts.collectAsStateWithLifecycle()
             DrawerPanel(
                 apps = apps,
                 newApps = newApps,
@@ -372,9 +373,15 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                         drawerPages.count <= 1 -> null
                         drawerScope == FavoriteScope.PAGE -> "P${drawerPages.current + 1} 専用"
                         else -> "共通"
-                    }
+                    },
+                    loadShortcuts = vm::shortcutsOf,
+                    openShortcut = vm::openAppShortcut,
+                    openPinned = vm::openPinned,
+                    removePinned = { vm.removePinned(it) },
+                    loadPinnedIcon = vm::loadPinnedIcon
                 ),
-                showCategoryTabs = drawerSettings.drawerCategoryTabs
+                showCategoryTabs = drawerSettings.drawerCategoryTabs,
+                pinned = pinned
             )
         }
 
@@ -466,6 +473,9 @@ private fun PanelContent(id: String, memo: Memo?, vm: LauncherViewModel, onOpenH
                     setPhoneMount = { vm.setPhoneMount(it) },
                     setSpeedScale = { vm.setSpeedScale(it) },
                     setSpeedShowStats = { vm.setSpeedShowStats(it) },
+                    setDriveBackground = { vm.setDriveBackground(it) },
+                    setHomeAction = { vm.setHomeAction(it) },
+                    setGestureCommand = { pad, type, cmd -> vm.setGestureCommand(pad, type, cmd) },
                     exportSettings = vm::exportSettings,
                     importSettings = vm::importSettings,
                     setPowerSave = { vm.setPowerSave(it) },

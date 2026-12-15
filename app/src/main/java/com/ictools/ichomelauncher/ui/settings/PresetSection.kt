@@ -135,7 +135,9 @@ private fun PresetRow(
         Column(Modifier.weight(1f).clickable(onClick = onApply).padding(vertical = 6.dp)) {
             Text("▶ " + preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = IhlColors.Text)
             Text(
-                (if (preset.landscape) "横" else "縦") + "・パネル $openCount 枚",
+                (if (preset.landscape) "横" else "縦") +
+                    (if (preset.pages.size > 1) "・${preset.pages.size} ページ" else "") +
+                    "・パネル $openCount 枚",
                 color = IhlColors.TextDim, fontSize = 10.sp
             )
         }
@@ -228,6 +230,12 @@ fun CarModeSection(mode: CarMode, presets: List<LayoutPreset>, actions: PresetAc
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("切れたら元の配置に戻す", Modifier.weight(1f))
         ToggleButton(mode.restore) { actions.setCarMode(mode.copy(restore = it)) }
+    }
+    Spacer(Modifier.height(4.dp))
+    // v0.27.0〜：横に固定し、切れたら元の向きに戻す（プリセットは横画面の配置に入る）
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("つながったら横に固定（切れたら元の向きに戻す）", Modifier.weight(1f))
+        ToggleButton(mode.rotateLandscape) { actions.setCarMode(mode.copy(rotateLandscape = it)) }
     }
     Text(
         "車とつながった瞬間にプリセットを呼び出します。IcHomeLauncher が動く前からつながっていた場合は反応しません（一度切ってつなぎ直すと動きます）",

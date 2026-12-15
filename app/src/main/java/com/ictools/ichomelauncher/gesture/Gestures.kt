@@ -88,6 +88,7 @@ enum class GestureAction(val id: String, val label: String) {
     LIGHT_TOGGLE("light_toggle", "light toggle"),
     ASSIST("assist", "assistant"),
     NEW_MEMO("new_memo", "new memo"),
+    RUN_COMMAND("run_command", "run command"),   // v0.27.0〜 設定で決めたターミナルのコマンドを実行
     CLOSE_FOCUSED("close_focused", "close focused"),
     CLOSE_ALL("close_all", "close all");
 

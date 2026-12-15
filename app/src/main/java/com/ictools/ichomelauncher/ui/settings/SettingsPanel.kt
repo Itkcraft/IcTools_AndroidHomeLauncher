@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
@@ -55,6 +56,14 @@ import com.ictools.ichomelauncher.data.UiSoundSettings
 import com.ictools.ichomelauncher.data.UiSoundStream
 import com.ictools.ichomelauncher.data.AssistMethod
 import com.ictools.ichomelauncher.data.LauncherSettings
+import com.ictools.ichomelauncher.data.HomeAction
+import android.Manifest
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import com.ictools.ichomelauncher.ui.theme.IhlTextStyle
 import com.ictools.ichomelauncher.data.LayoutPreset
 import com.ictools.ichomelauncher.data.ScreenOrientation
 import com.ictools.ichomelauncher.data.CarMode
@@ -117,6 +126,10 @@ class SettingsActions(
     val setPhoneMount: (PhoneMount) -> Unit,
     val setSpeedScale: (SpeedScale) -> Unit,
     val setSpeedShowStats: (Boolean) -> Unit = {},   // v0.20.0〜
+    // v0.27.0〜
+    val setDriveBackground: (Boolean) -> Unit = {},
+    val setHomeAction: (HomeAction) -> Unit = {},
+    val setGestureCommand: (Boolean, GestureType, String) -> Unit = { _, _, _ -> },
     // v0.14.1〜
     val setPowerSave: (Boolean) -> Unit = {},
     val setPowerSaveAuto: (Boolean) -> Unit = {},
@@ -352,10 +365,26 @@ private fun ColumnScope.ControlTab(
     SectionHeader("ジェスチャー")
     Text("背景（ピンチは画面全体）", color = IhlColors.TextDim, fontSize = 11.sp)
     GestureType.entries.filter { it.onBackground }.forEach { type ->
-        GestureRow(type, settings.gestures[type] ?: GestureAction.NONE) { actions.setGestureAction(type, it) }
+        GestureRow(
+            type, settings.gestures[type] ?: GestureAction.NONE,
+            command = settings.gestureCommands[type].orEmpty(),
+            onCommand = { actions.setGestureCommand(false, type, it) }
+        ) { actions.setGestureAction(type, it) }
     }
+    Text("run command を選ぶと、ターミナルのコマンドを 1 つ入れられます（例：preset 運転、rotate toggle、timer 3m）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
     Spacer(Modifier.height(6.dp))
     WireButton("初期値に戻す", onClick = actions.resetGestures)
+
+    // ---- ホームボタン（v0.27.0〜） ----
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("IHL を出しているときのホームボタン", Modifier.weight(1f))
+        OptionDropdown(
+            current = settings.homeAction.label,
+            options = HomeAction.entries.map { it.label to it },
+            onSelect = actions.setHomeAction
+        )
+    }
 
     Spacer(Modifier.height(8.dp))
     Text("アシスタントの起動方法（assist）")
@@ -373,7 +402,11 @@ private fun ColumnScope.ControlTab(
     SectionHeader("タッチパッド")
     Text("Pad パネル内での操作（ターミナルの pad で開く）", color = IhlColors.TextDim, fontSize = 11.sp)
     GestureType.entries.filter { it.onPad }.forEach { type ->
-        GestureRow(type, settings.padGestures[type] ?: GestureAction.NONE) { actions.setPadGestureAction(type, it) }
+        GestureRow(
+            type, settings.padGestures[type] ?: GestureAction.NONE,
+            command = settings.padGestureCommands[type].orEmpty(),
+            onCommand = { actions.setGestureCommand(true, type, it) }
+        ) { actions.setPadGestureAction(type, it) }
     }
     Spacer(Modifier.height(6.dp))
     WireButton("初期値に戻す", onClick = actions.resetPadGestures)
@@ -537,6 +570,17 @@ private fun ColumnScope.PanelsTab(
         ToggleButton(settings.speedShowStats) { actions.setSpeedShowStats(it) }
     }
     Text("OFF にするとメーターだけを大きく出します。メーターをタップしても切り替えられます（長押しで trip reset）", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
+    Spacer(Modifier.height(8.dp))
+    // 裏でもドライブ記録（v0.27.0〜）。ON にするとき通知の許可を聞く（記録中の通知を出すため）
+    val notifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("走り出したら裏でもドライブ記録", Modifier.weight(1f))
+        ToggleButton(settings.driveBackground) { on ->
+            actions.setDriveBackground(on)
+            if (on) notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    Text("ドライブ記録が始まったら、通知を出して記録を続けます。ほかのアプリを開いても、画面を消しても距離と道が途切れません。止まって 5 分たつと記録は終わり、通知も消えます。通知の「記録を終える」でも止められます", color = IhlColors.TextDim, fontSize = 10.sp, lineHeight = 13.sp)
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("スマホの置き方", Modifier.weight(1f))
@@ -854,9 +898,15 @@ private fun ColorPicker(color: Int, presets: List<Int>, onChange: (Int) -> Unit)
     }
 }
 
-/** ジェスチャー1件分：名前とアクション選択ドロップダウン */
+/** ジェスチャー1件分：名前とアクション選択ドロップダウン。run command のときは、その下にコマンドの入力欄 */
 @Composable
-private fun GestureRow(type: GestureType, action: GestureAction, onSelect: (GestureAction) -> Unit) {
+private fun GestureRow(
+    type: GestureType,
+    action: GestureAction,
+    command: String = "",
+    onCommand: (String) -> Unit = {},
+    onSelect: (GestureAction) -> Unit
+) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(type.id, Modifier.weight(1f))
         OptionDropdown(
@@ -865,6 +915,35 @@ private fun GestureRow(type: GestureType, action: GestureAction, onSelect: (Gest
             dim = action == GestureAction.NONE,
             onSelect = onSelect
         )
+    }
+    if (action == GestureAction.RUN_COMMAND) {
+        // 打っている間は手元で持ち、確定（キーボードの完了）か欄を離れたときに保存する
+        var text by remember(type, command) { mutableStateOf(command) }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, bottom = 4.dp)
+                .border(1.dp, IhlColors.Border, SmallCutShape)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("ihl: ", color = IhlColors.Accent, fontSize = 12.sp)
+            Box(Modifier.weight(1f)) {
+                if (text.isEmpty()) Text("コマンド（例：preset 運転）", color = IhlColors.TextDim, fontSize = 12.sp)
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it.replace("\n", " ") },
+                    singleLine = true,
+                    textStyle = IhlTextStyle,
+                    cursorBrush = SolidColor(IhlColors.Accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onCommand(text.trim()) }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (!it.isFocused && text.trim() != command) onCommand(text.trim()) }
+                )
+            }
+        }
     }
 }
 

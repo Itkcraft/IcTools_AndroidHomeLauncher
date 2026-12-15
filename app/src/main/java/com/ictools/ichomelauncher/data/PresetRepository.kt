@@ -17,8 +17,11 @@ data class LayoutPreset(
     val landscape: Boolean,        // 保存したときの向き（横画面なら true）
     val screenWidthDp: Float,      // 保存したときの画面の幅（dp）
     val screenHeightDp: Float,     // 保存したときの画面の高さ（dp）
-    val panels: List<PanelState>,  // パネルの状態（閉じているものも含む）
-    val savedAt: Long = 0L         // 保存した時刻（ミリ秒）
+    val panels: List<PanelState>,  // パネルの状態（閉じているものも含む）。pages が空のときに今のページへ当てる
+    val savedAt: Long = 0L,        // 保存した時刻（ミリ秒）
+    // v0.27.0〜 その向きの全ページ分（1 ページ目から順。まだ配置を変えていないページは null）。
+    // 空なら v0.26.0 までの 1 ページだけのプリセット
+    val pages: List<List<PanelState>?> = emptyList()
 )
 
 /** 画面プリセットの保存と読み込み */

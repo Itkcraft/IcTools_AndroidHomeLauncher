@@ -112,7 +112,7 @@ internal fun GpsNotice(permissions: PermissionState, actions: MotionActions, com
     when {
         !permissions.fineLocation -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                if (compact) "GPS を使うには位置情報の許可が必要です" else "速度・距離・GPS の方位には「正確な位置情報」の許可が必要です（位置は保存・送信しません）",
+                if (compact) "GPS を使うには位置情報の許可が必要です" else "速度・距離・GPS の方位には「正確な位置情報」の許可が必要です（ドライブ記録の道は端末の中にだけ保存し、外には送りません）",
                 color = IhlColors.TextDim, fontSize = 11.sp, lineHeight = 15.sp
             )
             Row {

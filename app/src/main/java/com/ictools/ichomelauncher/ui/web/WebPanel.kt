@@ -4,13 +4,17 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.ViewGroup
+import android.content.ActivityNotFoundException
 import android.webkit.GeolocationPermissions
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -344,6 +348,27 @@ private fun WebViewBox(
     val askLocation by rememberUpdatedState(onLocationAsk)
     val external by rememberUpdatedState(openExternal)
 
+    // ページの「ファイルを選ぶ」（v0.27.0〜）：選んだファイルをページに渡すまでの受け取り口
+    var pendingFiles by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        // 選ばずに戻ったときは null が入り、ページ側は「選ばなかった」として扱う
+        pendingFiles?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+        pendingFiles = null
+    }
+    val chooseFiles by rememberUpdatedState { callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams ->
+        // 前の選択が残っていたら取り消してから開く（受け取り口は 1 つだけ）
+        pendingFiles?.onReceiveValue(null)
+        pendingFiles = callback
+        try {
+            fileLauncher.launch(params.createIntent())
+            true
+        } catch (_: ActivityNotFoundException) {
+            // ファイルを選べるアプリが無い
+            pendingFiles = null
+            false
+        }
+    }
+
     // アプリが裏に回ったら WebView も止める
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
@@ -358,6 +383,9 @@ private fun WebViewBox(
         onDispose {
             lifecycle.removeObserver(observer)
             PinchExclusion.remove(PINCH_KEY)
+            // 選択中に閉じたら、ページ側の待ちを終わらせる
+            pendingFiles?.onReceiveValue(null)
+            pendingFiles = null
             view?.destroy()
             view = null
             onDisposed()
@@ -391,6 +419,13 @@ private fun WebViewBox(
                         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
                             askLocation(origin, callback)
                         }
+
+                        // ページの <input type="file">：端末のファイル選択画面を開く（v0.27.0〜）
+                        override fun onShowFileChooser(
+                            webView: WebView,
+                            filePathCallback: ValueCallback<Array<Uri>>,
+                            fileChooserParams: FileChooserParams
+                        ): Boolean = chooseFiles(filePathCallback, fileChooserParams)
                     }
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

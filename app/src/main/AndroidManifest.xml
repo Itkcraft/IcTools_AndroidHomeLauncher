@@ -36,6 +36,10 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- 車で自動プリセット：ペアリング済み機器の一覧と、接続・切断の通知を受け取る（v0.20.0〜） -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- 裏でもドライブ記録：走っている間だけ通知を出して位置を受け取り続ける（v0.27.0〜） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- カメラ・ライトは必須ではない（無い端末でもインストール可能） -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -118,6 +122,24 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- 他のアプリの「ホーム画面に追加」を受け取る（ホームアプリだけに届く。v0.27.0〜） -->
+        <activity
+            android:name=".PinShortcutActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+            </intent-filter>
+        </activity>
+
+        <!-- 裏でもドライブ記録：走り出したら通知を出して記録を続ける（v0.27.0〜） -->
+        <service
+            android:name=".service.DriveService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <!-- 通知リスナー：通知履歴の記録と、再生中メディアの取得に使う（「通知へのアクセス」の許可が必要） -->
         <service

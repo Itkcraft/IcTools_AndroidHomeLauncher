@@ -48,11 +48,13 @@ import com.ictools.ichomelauncher.data.WidgetChoice
 import com.ictools.ichomelauncher.data.WidgetRepository
 import com.ictools.ichomelauncher.data.BackupRepository
 import com.ictools.ichomelauncher.data.DriveRecord
-import com.ictools.ichomelauncher.data.DriveRecorder
-import com.ictools.ichomelauncher.data.DriveRepository
-import com.ictools.ichomelauncher.data.MotionMonitor
+import com.ictools.ichomelauncher.data.MotionHub
 import com.ictools.ichomelauncher.data.MotionState
 import com.ictools.ichomelauncher.data.PhoneMount
+import com.ictools.ichomelauncher.data.HomeAction
+import com.ictools.ichomelauncher.data.PinnedShortcut
+import com.ictools.ichomelauncher.data.PinnedShortcutRepository
+import com.ictools.ichomelauncher.service.DriveService
 import com.ictools.ichomelauncher.data.SpeedScale
 import com.ictools.ichomelauncher.data.TrackPoint
 import com.ictools.ichomelauncher.data.NotificationHistory
@@ -162,7 +164,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val torch = TorchController(application)
     private val systemStatus = SystemStatus(application)
     private val networkMonitor = NetworkMonitor(application)
-    private val motionMonitor = MotionMonitor(application)
+    // GPS の監視は裏のドライブ記録（DriveService）と共有する（v0.27.0〜）
+    private val motionHub = MotionHub.get(application)
+    private val motionMonitor = motionHub.monitor
     private val audioEffects = AudioEffects.get(application)
     private val fileShell = FileShell(application)
     private val aliasRepository = AliasRepository(application)
@@ -378,7 +382,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val track: StateFlow<List<TrackPoint>> = motionMonitor.track
 
     // ---- ドライブ記録（v0.20.0〜）：GPS が動いている間の走行を 1 回ずつ残す ----
-    private val driveRecorder = DriveRecorder(viewModelScope, DriveRepository(application))
+    private val driveRecorder = motionHub.recorder
     val drives: StateFlow<List<DriveRecord>> = driveRecorder.log
     val currentDrive: StateFlow<DriveRecord?> = driveRecorder.current
     fun deleteDrive(id: String) = driveRecorder.delete(id)
@@ -501,11 +505,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _categories.value = categoryRepository.load()
         }
         mediaRepository.start()
-        // ドライブ記録：保存分を読んでから、速度・位置の変化を流し込む
-        viewModelScope.launch {
-            driveRecorder.load()
-            motionMonitor.state.collect { driveRecorder.onMotion(it) }
-        }
+        // ドライブ記録の読み込みと、速度・位置の流し込みは MotionHub が行う（v0.27.0〜）
         // 表示日数が変わったら予定を読み直す
         viewModelScope.launch {
             settings.map { it.scheduleDays }.distinctUntilChanged().drop(1).collect { reloadEvents() }
@@ -752,14 +752,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /** 6.1 の制限（最小サイズ・タイトルバーが最低 48dp は画面内）に収まるよう補正する */
-    private fun clamp(p: PanelState): PanelState {
-        if (screenWidth <= 0f || screenHeight <= 0f) return p
-        val width = p.widthDp.coerceIn(PanelMetrics.MIN_WIDTH, max(PanelMetrics.MIN_WIDTH, screenWidth))
-        val height = p.heightDp.coerceIn(PanelMetrics.MIN_HEIGHT, max(PanelMetrics.MIN_HEIGHT, screenHeight))
-        val x = p.xDp.coerceIn(PanelMetrics.MIN_VISIBLE - width, screenWidth - PanelMetrics.MIN_VISIBLE)
-        val y = p.yDp.coerceIn(0f, max(0f, screenHeight - PanelMetrics.TITLE_BAR_HEIGHT))
+    private fun clamp(p: PanelState): PanelState = clampTo(p, screenWidth, screenHeight)
+
+    /** clamp を、画面の幅 [w]・高さ [h] を指定して行う（もう一方の向きの配置を作るとき用。v0.27.0〜） */
+    private fun clampTo(p: PanelState, w: Float, h: Float): PanelState {
+        if (w <= 0f || h <= 0f) return p
+        val width = p.widthDp.coerceIn(PanelMetrics.MIN_WIDTH, max(PanelMetrics.MIN_WIDTH, w))
+        val height = p.heightDp.coerceIn(PanelMetrics.MIN_HEIGHT, max(PanelMetrics.MIN_HEIGHT, h))
+        val x = p.xDp.coerceIn(PanelMetrics.MIN_VISIBLE - width, w - PanelMetrics.MIN_VISIBLE)
+        val y = p.yDp.coerceIn(0f, max(0f, h - PanelMetrics.TITLE_BAR_HEIGHT))
         return p.copy(xDp = x, yDp = y, widthDp = width, heightDp = height)
     }
+
+    /** その向きの画面の大きさ（今の向きならそのまま、逆なら幅と高さを入れ替えたもの） */
+    private fun dimsFor(land: Boolean): Pair<Float, Float> =
+        if (land == landscape) screenWidth to screenHeight else screenHeight to screenWidth
 
     /** 重なり順を 0,1,2… に振り直す（相対順は維持） */
     private fun normalizeZ(list: List<PanelState>): List<PanelState> {
@@ -1276,17 +1283,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** ジェスチャー検出時に、割り当てられたアクションを実行する */
     fun onGesture(type: GestureType) {
-        perform(settings.value.gestures[type] ?: GestureAction.NONE)
+        perform(settings.value.gestures[type] ?: GestureAction.NONE, settings.value.gestureCommands[type])
     }
 
     /** タッチパッドのジェスチャー：タッチパッド用の割り当てを実行し、実行したアクションを返す（表示用） */
     fun onPadGesture(type: GestureType): GestureAction {
         val action = settings.value.padGestures[type] ?: GestureAction.NONE
-        perform(action)
+        perform(action, settings.value.padGestureCommands[type])
         return action
     }
 
-    private fun perform(action: GestureAction) {
+    /**
+     * ジェスチャーに割り当てたコマンドを実行する（v0.27.0〜）。
+     * ターミナルと同じように動くが、入力履歴には残さない。結果の最後の 1 行をトーストで出す
+     */
+    private fun runGestureCommand(command: String?) {
+        val text = command?.trim().orEmpty()
+        if (text.isEmpty()) {
+            showToast("run command: 設定でコマンドを入れてください")
+            return
+        }
+        terminal.runQuiet(text)?.let { showToast(it) }
+    }
+
+    private fun perform(action: GestureAction, command: String? = null) {
         when (action) {
             GestureAction.NONE -> Unit
             GestureAction.OPEN_TERMINAL -> openPanel(PanelIds.TERMINAL)
@@ -1329,6 +1349,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureAction.LIGHT_TOGGLE -> { torch.set(!torch.isOn.value) }
             GestureAction.ASSIST -> { launchAssist() }
             GestureAction.NEW_MEMO -> newMemo()
+            GestureAction.RUN_COMMAND -> runGestureCommand(command)
             GestureAction.CLOSE_FOCUSED -> closeFocused()
             GestureAction.CLOSE_ALL -> closeAll()
         }
@@ -1450,14 +1471,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val list = _presets.value
         val exists = list.any { it.name == clean }
         if (!exists && list.size >= PresetRepository.MAX_PRESETS) return "too many presets (max ${PresetRepository.MAX_PRESETS})"
-        val preset = LayoutPreset(
-            name = clean,
-            landscape = landscape,
-            screenWidthDp = screenWidth,
-            screenHeightDp = screenHeight,
-            panels = _panels.value,
-            savedAt = System.currentTimeMillis()
-        )
+        val preset = capturePreset(clean, landscape)
         // 上書きのときは元の順番の場所に置く
         _presets.value = if (exists) list.map { if (it.name == clean) preset else it } else list + preset
         lastPresetName = clean
@@ -1466,42 +1480,134 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
+     * 今の配置を、その向き [land] の全ページ分まとめて写し取る（v0.27.0〜。プリセット保存と車モードの「元の配置」に使う）。
+     * panels には今のページ（その向き）の配置を入れておく（v0.26.0 までの読み方でも今のページは戻せるように）
+     */
+    private fun capturePreset(name: String, land: Boolean): LayoutPreset {
+        // 今のページの最新の配置を反映してから写す
+        layouts[currentPage to landscape] = _panels.value
+        val (w, h) = dimsFor(land)
+        val pages = (0 until _pages.value.count).map { layouts[it to land] }
+        return LayoutPreset(
+            name = name,
+            landscape = land,
+            screenWidthDp = w,
+            screenHeightDp = h,
+            panels = layouts[currentPage to land] ?: _panels.value,
+            savedAt = System.currentTimeMillis(),
+            pages = pages
+        )
+    }
+
+    /**
      * プリセットを呼び出す。プリセットにあるパネルはその位置・サイズ・開閉・固定にし、
      * プリセットに無いパネル（後から作ったメモなど）は閉じる。消したメモはとばす。
      * 保存したときと画面の大きさが違えば、位置とサイズを比率で合わせる。
+     * v0.27.0〜：全ページ分を保存したプリセットは、全ページに当てはめる（足りないページは足す。多いページはそのまま）
      */
     fun applyPreset(name: String): String {
         if (!loaded) return "not ready"
         val preset = _presets.value.firstOrNull { it.name == name.trim() }
             ?: _presets.value.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
             ?: return "no such preset: ${name.trim()}"
-        val scaled = applyLayout(preset)
+        val scaled = applyLayout(preset, landscape)
         lastPresetName = preset.name
-        return if (scaled) "preset: ${preset.name} (resized to this screen)" else "preset: ${preset.name}"
+        val pages = if (preset.pages.size > 1) " / ${preset.pages.size} pages" else ""
+        return if (scaled) "preset: ${preset.name}$pages (resized to this screen)" else "preset: ${preset.name}$pages"
     }
 
-    /** 配置をそのまま当てはめる（プリセット呼び出しと、車モードで元に戻すときに使う）。戻り値は比率で合わせたか */
-    private fun applyLayout(preset: LayoutPreset): Boolean {
-        val sx = if (preset.screenWidthDp > 0f && screenWidth > 0f) screenWidth / preset.screenWidthDp else 1f
-        val sy = if (preset.screenHeightDp > 0f && screenHeight > 0f) screenHeight / preset.screenHeightDp else 1f
-        val scaled = abs(sx - 1f) > 0.01f || abs(sy - 1f) > 0.01f
-        val byId = preset.panels.associateBy { it.id }
-        _panels.value = normalizeZ(_panels.value.map { p ->
-            val saved = byId[p.id] ?: return@map p.copy(isOpen = false)
-            clamp(
+    /** 保存した 1 ページ分 [saved] を、今あるパネル [existing] に当てはめる（無いパネルは閉じる） */
+    private fun fitLayout(
+        saved: List<PanelState>, existing: List<PanelState>,
+        sx: Float, sy: Float, w: Float, h: Float
+    ): List<PanelState> {
+        val byId = saved.associateBy { it.id }
+        return normalizeZ(existing.map { p ->
+            val s = byId[p.id] ?: return@map p.copy(isOpen = false)
+            clampTo(
                 p.copy(
-                    xDp = saved.xDp * sx,
-                    yDp = saved.yDp * sy,
-                    widthDp = saved.widthDp * sx,
-                    heightDp = saved.heightDp * sy,
-                    isOpen = saved.isOpen,
-                    zOrder = saved.zOrder,
-                    positionLocked = saved.positionLocked,
-                    sizeLocked = saved.sizeLocked
-                )
+                    xDp = s.xDp * sx,
+                    yDp = s.yDp * sy,
+                    widthDp = s.widthDp * sx,
+                    heightDp = s.heightDp * sy,
+                    isOpen = s.isOpen,
+                    zOrder = s.zOrder,
+                    positionLocked = s.positionLocked,
+                    sizeLocked = s.sizeLocked
+                ),
+                w, h
             )
         })
+    }
+
+    /**
+     * 配置をそのまま当てはめる（プリセット呼び出しと、車モード）。戻り値は比率で合わせたか。
+     * [targetLand]：どちらの向きの配置に入れるか（今と逆の向きなら、回したときに出る）。
+     * [exactPages]：true なら、ページの数もプリセットと同じにする（車モードで元に戻すとき）
+     */
+    private fun applyLayout(preset: LayoutPreset, targetLand: Boolean, exactPages: Boolean = false): Boolean {
+        val (w, h) = dimsFor(targetLand)
+        val sx = if (preset.screenWidthDp > 0f && w > 0f) w / preset.screenWidthDp else 1f
+        val sy = if (preset.screenHeightDp > 0f && h > 0f) h / preset.screenHeightDp else 1f
+        val scaled = abs(sx - 1f) > 0.01f || abs(sy - 1f) > 0.01f
+        // 今のページの最新の配置を反映しておく
+        layouts[currentPage to landscape] = _panels.value
+
+        // 当てはめるページ：全ページ分のプリセットならページ番号どおり、古いプリセットは今のページだけ
+        val targets: Map<Int, List<PanelState>?> = if (preset.pages.isEmpty()) {
+            mapOf(currentPage to preset.panels)
+        } else {
+            preset.pages.take(PanelRepository.MAX_PAGES).withIndex().associate { it.index to it.value }
+        }
+        // ページが足りなければ足す（元に戻すときは、多い分も消してプリセットと同じ数にする）
+        val info = _pages.value
+        val wanted = (targets.keys.maxOrNull() ?: 0) + 1
+        val newCount = if (exactPages && preset.pages.isNotEmpty()) wanted else max(info.count, wanted)
+        if (newCount != info.count) {
+            for (page in info.count until newCount) {
+                layouts[page to false] = null
+                layouts[page to true] = null
+            }
+            for (page in newCount until info.count) {
+                layouts.remove(page to false)
+                layouts.remove(page to true)
+            }
+            _pages.value = PageInfo(info.current.coerceAtMost(newCount - 1), newCount)
+        }
+
+        val writes = mutableListOf<Triple<Int, Boolean, List<PanelState>?>>()
+        for ((page, saved) in targets) {
+            val result = if (saved == null) null else {
+                val base = when {
+                    page == currentPage && targetLand == landscape -> _panels.value
+                    layouts[page to targetLand] != null -> mergeWithDefaults(layouts[page to targetLand]!!)
+                    else -> mergeWithDefaults(saved)
+                }
+                fitLayout(saved, base, sx, sy, w, h)
+            }
+            layouts[page to targetLand] = result
+            writes += Triple(page, targetLand, result)
+        }
+        // 消したページの保存も消す
+        for (page in newCount until info.count) {
+            writes += Triple(page, false, null)
+            writes += Triple(page, true, null)
+        }
+
+        // 今見えている配置を出し直す（今のページが変わっていなくても、ページを減らしたときのために）
+        if (targetLand == landscape || newCount != info.count) {
+            dragRaw = null
+            _dragging.value = false
+            _panels.value = layoutFor(layouts[currentPage to landscape], layouts[currentPage to !landscape])
+        }
+        viewModelScope.launch {
+            saveMutex.withLock { writes.forEach { (page, land, list) -> panelRepository.save(page, land, list) } }
+        }
         persist()
+        if (newCount != info.count) {
+            refreshFavoriteScope(autoSelect = true)
+            savePages()
+        }
         return scaled
     }
 
@@ -1552,30 +1658,41 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private fun onCarConnected(mode: CarMode) {
         if (!loaded) return
-        val preset = _presets.value.firstOrNull { it.name == mode.preset } ?: run {
-            if (mode.preset.isNotEmpty()) showToast("car: preset not found (${mode.preset})")
-            return
-        }
+        val preset = _presets.value.firstOrNull { it.name == mode.preset }
+        if (preset == null && mode.preset.isNotEmpty()) showToast("car: preset not found (${mode.preset})")
+        if (preset == null && !mode.rotateLandscape) return
+        // 横に固定するなら、プリセットは横画面の配置に入れる（回ったときに出る）。しないなら今の向き
+        val targetLand = if (mode.rotateLandscape) true else landscape
         viewModelScope.launch {
-            // 元に戻す用に、つながる前の配置を残す（すでに残っていれば上書きしない＝つながり直しで車の配置を残さない）
-            if (mode.restore && carModeRepository.loadSnapshot() == null) {
-                carModeRepository.saveSnapshot(
-                    LayoutPreset("(before car)", landscape, screenWidth, screenHeight, _panels.value, System.currentTimeMillis())
-                )
+            // 元に戻す用に、つながる前の配置（その向きの全ページ）と向きを残す
+            // （すでに残っていれば上書きしない＝つながり直しで車の配置を残さない）
+            if (mode.restore && preset != null && carModeRepository.loadSnapshot() == null) {
+                carModeRepository.saveSnapshot(capturePreset("(before car)", targetLand))
             }
-            applyLayout(preset)
-            lastPresetName = preset.name
-            showToast("car: ${preset.name}")
+            if (mode.rotateLandscape && carModeRepository.loadOrientationBefore() == null) {
+                carModeRepository.saveOrientationBefore(rawSettings.value.orientation.id)
+                setOrientation(ScreenOrientation.LANDSCAPE)
+            }
+            if (preset != null) {
+                applyLayout(preset, targetLand)
+                lastPresetName = preset.name
+                showToast("car: ${preset.name}")
+            }
         }
     }
 
     private fun onCarDisconnected(mode: CarMode) {
         if (!loaded) return
         viewModelScope.launch {
+            // 向きを戻す（横に固定していたときだけ残っている）
+            carModeRepository.loadOrientationBefore()?.let { id ->
+                carModeRepository.saveOrientationBefore(null)
+                setOrientation(ScreenOrientation.fromId(id) ?: ScreenOrientation.AUTO)
+            }
             val snapshot = carModeRepository.loadSnapshot() ?: return@launch
             carModeRepository.saveSnapshot(null)
             if (!mode.restore) return@launch
-            applyLayout(snapshot)
+            applyLayout(snapshot, snapshot.landscape, exactPages = true)
             showToast("car: restored")
         }
     }
@@ -1910,6 +2027,31 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun startShortcut(shortcut: AppShortcut): Boolean = appRepository.startShortcut(shortcut)
 
+    // ---- 「ホーム画面に追加」で置いたショートカット（v0.27.0〜） ----
+
+    private val pinnedRepository = PinnedShortcutRepository(application)
+
+    /** Apps パネルの上に出す、置いたショートカット（アプリの入れ替えでラベル・使えるかを取り直す） */
+    val pinnedShortcuts: StateFlow<List<PinnedShortcut>> =
+        combine(pinnedRepository.refs, appRepository.apps) { refs, _ -> refs }
+            .map { pinnedRepository.resolve(it) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun openPinned(shortcut: PinnedShortcut) {
+        if (!pinnedRepository.start(shortcut)) showToast("「${shortcut.label}」を開けませんでした（アプリが消されたか、使えなくなっています）")
+    }
+
+    suspend fun loadPinnedIcon(shortcut: PinnedShortcut, sizePx: Int): ImageBitmap? = pinnedRepository.loadIcon(shortcut, sizePx)
+
+    fun openAppShortcut(shortcut: AppShortcut) {
+        if (!startShortcut(shortcut)) showToast("「${shortcut.label}」を開けませんでした")
+    }
+
+    fun removePinned(shortcut: PinnedShortcut) = viewModelScope.launch {
+        pinnedRepository.remove(shortcut.ref)
+        showToast("「${shortcut.label}」を外しました")
+    }
+
     /** 今出ている通知のアプリごとの件数（お気に入りのバッジ用、v0.12.0〜） */
     val notificationCounts: StateFlow<Map<String, Int>> = ActiveNotifications.counts
 
@@ -2074,6 +2216,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setAnimations(enabled: Boolean) = viewModelScope.launch { settingsRepository.setAnimations(enabled) }
     fun setSpeedScale(scale: SpeedScale) = viewModelScope.launch { settingsRepository.setSpeedScale(scale) }
     fun setSpeedShowStats(show: Boolean) = viewModelScope.launch { settingsRepository.setSpeedShowStats(show) }
+    fun setDriveBackground(on: Boolean) = viewModelScope.launch { settingsRepository.setDriveBackground(on) }
+    fun setHomeAction(action: HomeAction) = viewModelScope.launch { settingsRepository.setHomeAction(action) }
+    fun setGestureCommand(pad: Boolean, type: GestureType, command: String) =
+        viewModelScope.launch { settingsRepository.setGestureCommand(pad, type, command) }
+
+    /**
+     * IHL を出している最中にホームボタンが押されたとき（MainActivity の onNewIntent から。v0.27.0〜）。
+     * 設定に合わせて 1 ページ目に戻る・パネルを全部閉じる
+     */
+    fun onHomePressed() {
+        if (!loaded) return
+        when (settings.value.homeAction) {
+            HomeAction.NONE -> Unit
+            HomeAction.FIRST_PAGE -> switchPage(0)
+            HomeAction.CLOSE_ALL -> closeAll()
+            HomeAction.FIRST_PAGE_CLOSE_ALL -> { switchPage(0); closeAll() }
+        }
+    }
     fun setPhoneMount(mount: PhoneMount) = viewModelScope.launch { settingsRepository.setPhoneMount(mount) }
     fun setBorderSweep(enabled: Boolean) = viewModelScope.launch { settingsRepository.setBorderSweep(enabled) }
     fun setMusicPulse(enabled: Boolean) = viewModelScope.launch { settingsRepository.setMusicPulse(enabled) }
@@ -2218,13 +2378,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         runCatching {
             app.registerReceiver(powerSaveReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), Context.RECEIVER_NOT_EXPORTED)
         }
-        // 車モード：Bluetooth の接続・切断（システムの通知）
+        // 車モード：Bluetooth の接続・切断（v0.27.0〜 EXPORTED に変更）。
+        // この通知を送るのは Bluetooth のプロセスで、システム（system_server）ではないため、
+        // NOT_EXPORTED だと届かない端末がある。保護されたブロードキャストなので、ほかのアプリからは送れない
         runCatching {
             val filter = IntentFilter().apply {
                 addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
                 addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             }
-            app.registerReceiver(carReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            app.registerReceiver(carReceiver, filter, Context.RECEIVER_EXPORTED)
         }
         viewModelScope.launch { _carMode.value = carModeRepository.load() }
         // スマホの起動後はじめてなら起動アニメーション（v0.24.0〜）
@@ -2245,6 +2407,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             permissions.map { it.recordAudio }.distinctUntilChanged().collect { visualizer.setPermitted(it) }
+        }
+        // 裏でもドライブ記録（v0.27.0〜）：走り出したら（IHL が前にある間に）DriveService を始める。設定を OFF にしたら止める
+        viewModelScope.launch {
+            combine(
+                driveRecorder.current.map { it != null }.distinctUntilChanged(),
+                settings.map { it.driveBackground }.distinctUntilChanged()
+            ) { driving, on -> driving to on }.collect { (driving, on) ->
+                if (!on) DriveService.stop(app) else if (driving) DriveService.start(app)
+            }
         }
         // スマホの置き方をコンパスに渡す
         viewModelScope.launch {

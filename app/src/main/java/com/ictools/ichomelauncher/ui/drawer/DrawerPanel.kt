@@ -58,6 +58,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ictools.ichomelauncher.data.AppEntry
+import com.ictools.ichomelauncher.data.AppShortcut
+import com.ictools.ichomelauncher.data.PinnedShortcut
+import androidx.compose.runtime.LaunchedEffect
 import com.ictools.ichomelauncher.data.CategoryData
 import com.ictools.ichomelauncher.ui.theme.IhlColors
 import com.ictools.ichomelauncher.ui.theme.IhlTextStyle
@@ -75,7 +78,14 @@ class DrawerActions(
     // v0.18.0〜 アプリを隠す（true）／戻す（false）
     val setHidden: (AppEntry, Boolean) -> Unit = { _, _ -> },
     // v0.25.0〜 お気に入りの追加先の名前（「このページ」など）。null なら付けない
-    val favoriteTarget: String? = null
+    val favoriteTarget: String? = null,
+    // v0.27.0〜 長押しメニューに出すアプリのショートカット（メニューを開いたときに読む）
+    val loadShortcuts: suspend (AppEntry) -> List<AppShortcut> = { emptyList() },
+    val openShortcut: (AppShortcut) -> Unit = {},
+    // v0.27.0〜 「ホーム画面に追加」で置いたショートカット：開く・外す・アイコン
+    val openPinned: (PinnedShortcut) -> Unit = {},
+    val removePinned: (PinnedShortcut) -> Unit = {},
+    val loadPinnedIcon: suspend (PinnedShortcut, Int) -> ImageBitmap? = { _, _ -> null }
 )
 
 /**
@@ -95,7 +105,9 @@ fun DrawerPanel(
     // true なら Hidden パネル（隠したアプリの一覧。v0.18.0〜）として使う：NEW 欄なし、長押しで「隠すのをやめる」
     hiddenMode: Boolean = false,
     // 種類（ジャンル）のタブを出すか（v0.19.0〜。設定で切り替え）
-    showCategoryTabs: Boolean = false
+    showCategoryTabs: Boolean = false,
+    // 「ホーム画面に追加」で置いたショートカット（v0.27.0〜。「すべて」の先頭に出す）
+    pinned: List<PinnedShortcut> = emptyList()
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val searching = query.isNotBlank()
@@ -229,29 +241,39 @@ fun DrawerPanel(
             val list = if (t == tab) filtered else if (t == null) apps else apps.filter { categories.of(it) == t }
             // 新しいアプリは「すべて」のときだけ（検索中・Hidden パネルでは出さない）
             val showNew = !hiddenMode && !searching && t == null && newApps.isNotEmpty()
+            // 置いたショートカットも「すべて」のときだけ（v0.27.0〜）
+            val showPinned = !hiddenMode && !searching && t == null && pinned.isNotEmpty()
             if (columns == 1) {
                 LazyColumn(Modifier.fillMaxSize()) {
+                    if (showPinned) {
+                        item(key = "header-pinned") { SectionLabel("SHORTCUTS (${pinned.size})　長押しで外す") }
+                        items(pinned, key = { "pin-${it.ref.pkg}/${it.ref.id}#${it.ref.user}" }) { PinnedRow(it, actions) }
+                    }
                     // 新しいアプリ（検索中は出さない）
                     if (showNew) {
                         item(key = "header-new") { SectionLabel("NEW (${newApps.size})") }
                         items(newApps, key = { "new-" + it.key }) { app ->
                             AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = true, categories = categories, actions = actions)
                         }
-                        item(key = "header-all") { SectionLabel("ALL") }
                     }
+                    if (showNew || showPinned) item(key = "header-all") { SectionLabel("ALL") }
                     items(list, key = { it.key }) { app ->
                         AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions, isHidden = hiddenMode)
                     }
                 }
             } else {
                 LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize()) {
+                    if (showPinned) {
+                        item(key = "header-pinned", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("SHORTCUTS (${pinned.size})　長押しで外す") }
+                        gridItems(pinned, key = { "pin-${it.ref.pkg}/${it.ref.id}#${it.ref.user}" }) { PinnedRow(it, actions) }
+                    }
                     if (showNew) {
                         item(key = "header-new", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("NEW (${newApps.size})") }
                         gridItems(newApps, key = { "new-" + it.key }) { app ->
                             AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = true, categories = categories, actions = actions)
                         }
-                        item(key = "header-all", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("ALL") }
                     }
+                    if (showNew || showPinned) item(key = "header-all", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("ALL") }
                     gridItems(list, key = { it.key }) { app ->
                         AppRow(app, loadIcon, isFavorite = app.key in favoriteKeys, isNew = app.key in newKeys, categories = categories, actions = actions, isHidden = hiddenMode)
                     }
@@ -270,6 +292,53 @@ private fun SectionLabel(text: String) {
     Text(text, color = IhlColors.Accent, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp, bottom = 2.dp))
 }
 
+/** 置いたショートカット 1 行分（v0.27.0〜）：タップで開く、長押しで外すか聞く */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PinnedRow(shortcut: PinnedShortcut, actions: DrawerActions) {
+    val sizePx = with(LocalDensity.current) { ICON_SIZE.roundToPx() }
+    val icon by produceState<ImageBitmap?>(null, shortcut.ref, shortcut.info) { value = actions.loadPinnedIcon(shortcut, sizePx) }
+    var menu by remember { mutableStateOf(false) }
+    // アプリが消された・無効にされたものは薄く出す
+    val usable = shortcut.info?.isEnabled == true
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = { actions.openPinned(shortcut) }, onLongClick = { menu = true })
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(ICON_SIZE)) {
+            val bitmap = icon
+            if (bitmap != null) {
+                Image(bitmap, contentDescription = null, modifier = Modifier.fillMaxSize())
+            } else {
+                Box(Modifier.fillMaxSize().background(IhlColors.Line, SmallCutShape))
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            shortcut.label,
+            Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (usable) IhlColors.Text else IhlColors.TextDim
+        )
+        Text("↗", color = IhlColors.TextDim, fontSize = 11.sp)
+        Box {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("ホームから外す") },
+                    onClick = {
+                        menu = false
+                        actions.removePinned(shortcut)
+                    }
+                )
+            }
+        }
+    }
+}
+
 /** アプリ1行分：アイコン＋アプリ名。長押しでメニュー（お気に入り・アプリ情報・アンインストール） */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -286,6 +355,11 @@ private fun AppRow(
     val icon by produceState<ImageBitmap?>(null, app.key) { value = loadIcon(app, sizePx) }
     var menu by remember { mutableStateOf(false) }
     var categoryDialog by remember { mutableStateOf(false) }
+    // アプリのショートカット（メニューを開いたときに 1 回だけ読む。v0.27.0〜）
+    var shortcuts by remember(app.key) { mutableStateOf<List<AppShortcut>?>(null) }
+    LaunchedEffect(menu) {
+        if (menu && shortcuts == null && !isHidden) shortcuts = actions.loadShortcuts(app)
+    }
     if (categoryDialog) {
         CategoryDialog(
             app = app,
@@ -321,6 +395,16 @@ private fun AppRow(
         if (isFavorite) Text("★", color = IhlColors.TextDim)
         Box {
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                // アプリのショートカット（「新しいメッセージ」など。v0.27.0〜）
+                shortcuts.orEmpty().forEach { sc ->
+                    DropdownMenuItem(
+                        text = { Text("↗ ${sc.label}", color = IhlColors.Accent) },
+                        onClick = {
+                            menu = false
+                            actions.openShortcut(sc)
+                        }
+                    )
+                }
                 // 隠す／戻す（v0.18.0〜）。隠したアプリは Apps・お気に入り・ターミナル・ヒストリーに出なくなる
                 DropdownMenuItem(
                     text = { Text(if (isHidden) "隠すのをやめる" else "隠す") },

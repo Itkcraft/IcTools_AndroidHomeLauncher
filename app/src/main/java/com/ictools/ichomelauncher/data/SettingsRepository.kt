@@ -114,6 +114,18 @@ enum class SpeedScale(val id: String, val label: String, val fixedMax: Int?) {
 }
 
 /** 画面の向き（v0.21.0〜。v0.20.0 までは「画面の回転」の ON/OFF だった） */
+/** ホームボタン（IHL を出している最中に押したとき）の動き（v0.27.0〜） */
+enum class HomeAction(val id: String, val label: String) {
+    NONE("none", "何もしない"),
+    FIRST_PAGE("first_page", "1 ページ目に戻る"),
+    CLOSE_ALL("close_all", "パネルを全部閉じる"),
+    FIRST_PAGE_CLOSE_ALL("first_page_close_all", "1 ページ目に戻って全部閉じる");
+
+    companion object {
+        fun fromId(id: String?): HomeAction? = entries.firstOrNull { it.id == id }
+    }
+}
+
 enum class ScreenOrientation(val id: String, val label: String) {
     AUTO("auto", "自動回転に従う"),
     LANDSCAPE("landscape", "横に固定"),
@@ -148,6 +160,11 @@ data class LauncherSettings(
     val background: BackgroundSettings = BackgroundSettings(),
     val gestures: Map<GestureType, GestureAction> = GestureType.defaultMapping(),
     val padGestures: Map<GestureType, GestureAction> = GestureType.defaultPadMapping(),
+    // ジェスチャーで実行するコマンド（アクションが run command のときに使う。v0.27.0〜）
+    val gestureCommands: Map<GestureType, String> = emptyMap(),
+    val padGestureCommands: Map<GestureType, String> = emptyMap(),
+    val homeAction: HomeAction = HomeAction.FIRST_PAGE, // ホームボタンの動き（v0.27.0〜）
+    val driveBackground: Boolean = true,          // 走り出したら裏でもドライブを記録する（v0.27.0〜）
     val favoritesGrid: Boolean = true,
     val favoritesCategoryTabs: Boolean = true,    // お気に入りパネルに種類のタブを出す
     val drawerCategoryTabs: Boolean = true,       // Apps パネルに種類のタブを出す（v0.19.0〜）
@@ -212,6 +229,10 @@ class SettingsRepository(private val context: Context) {
     private val keyGestures = stringPreferencesKey("gesture_map")
     private val keyGesturesPagesMigrated = booleanPreferencesKey("gestures_pages_v025")
     private val keyPadGestures = stringPreferencesKey("pad_gesture_map")
+    private val keyGestureCommands = stringPreferencesKey("gesture_commands")         // v0.27.0〜
+    private val keyPadGestureCommands = stringPreferencesKey("pad_gesture_commands") // v0.27.0〜
+    private val keyHomeAction = stringPreferencesKey("home_action")                   // v0.27.0〜
+    private val keyDriveBackground = booleanPreferencesKey("drive_background")        // v0.27.0〜
     private val keyFavoritesGrid = booleanPreferencesKey("favorites_grid")
     private val keyFavoritesTabs = booleanPreferencesKey("favorites_category_tabs")
     private val keyDrawerTabs = booleanPreferencesKey("drawer_category_tabs")
@@ -281,6 +302,10 @@ class SettingsRepository(private val context: Context) {
             background = background,
             gestures = decodeGestures(this[keyGestures], GestureType.defaultMapping()),
             padGestures = decodeGestures(this[keyPadGestures], GestureType.defaultPadMapping()),
+            gestureCommands = decodeCommands(this[keyGestureCommands]),
+            padGestureCommands = decodeCommands(this[keyPadGestureCommands]),
+            homeAction = HomeAction.fromId(this[keyHomeAction]) ?: HomeAction.FIRST_PAGE,
+            driveBackground = this[keyDriveBackground] ?: true,
             favoritesGrid = this[keyFavoritesGrid] ?: true,
             favoritesCategoryTabs = this[keyFavoritesTabs] ?: true,
             drawerCategoryTabs = this[keyDrawerTabs] ?: true,
@@ -329,6 +354,35 @@ class SettingsRepository(private val context: Context) {
             result[type] = action
         }
         return result
+    }
+
+    /** 保存された「ジェスチャーID → コマンド」の JSON を復元する（v0.27.0〜）。未知のIDと空のコマンドは無視 */
+    private fun decodeCommands(raw: String?): Map<GestureType, String> {
+        if (raw == null) return emptyMap()
+        val stored = runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrNull() ?: return emptyMap()
+        return stored.mapNotNull { (g, c) ->
+            val type = GestureType.fromId(g) ?: return@mapNotNull null
+            if (c.isBlank()) null else type to c
+        }.toMap()
+    }
+
+    /** ジェスチャーで実行するコマンドを保存する（pad = true ならタッチパッド用。空なら消す） */
+    suspend fun setGestureCommand(pad: Boolean, type: GestureType, command: String) {
+        val key = if (pad) keyPadGestureCommands else keyGestureCommands
+        context.ihlDataStore.edit { prefs ->
+            val current = decodeCommands(prefs[key]).toMutableMap()
+            val clean = command.trim()
+            if (clean.isEmpty()) current.remove(type) else current[type] = clean
+            prefs[key] = json.encodeToString(current.entries.associate { it.key.id to it.value })
+        }
+    }
+
+    suspend fun setHomeAction(action: HomeAction) {
+        context.ihlDataStore.edit { it[keyHomeAction] = action.id }
+    }
+
+    suspend fun setDriveBackground(enabled: Boolean) {
+        context.ihlDataStore.edit { it[keyDriveBackground] = enabled }
     }
 
     suspend fun setBlurEnabled(enabled: Boolean) {
