@@ -1071,3 +1071,22 @@ com.ictools.ichomelauncher
 - セッションの一覧から拾わないアプリを除いてからコールバックを付け、表示・操作の対象を選ぶ（選び方は 21.2）。除く前の一覧は残しておき、設定が変わったら選び直す
 - 表示中の曲が拾わないアプリのものになったら、表示と保存した前回の曲情報（`last_media`）を消す。起動時に前回の曲情報を読むときも、拾わないアプリなら出さない
 - 設定 → 音 の「メディア」の下に「Media に出すアプリ」：見かけたアプリと、外したアプリ（一覧に無いものも）をアプリ名・パッケージ名・ON/OFF で並べる。まだ無ければ「まだありません（何か再生すると並びます）」
+
+## 85. 改良のまとめ（v0.27.0）
+- 位置と記録の共有：MotionHub（アプリで 1 つ）が MotionMonitor と DriveRecorder を持ち、速度・位置を DriveRecorder に流す。ViewModel と DriveService は同じものを使う
+- 裏でもドライブ記録：ViewModel が「記録中か」と設定 `drive_background`（既定 true）を見て、記録が始まったら DriveService を始める（IHL が前にある間に始めるため、走り出しの検出は GPS のパネルを出しているときだけ）。OFF にしたら止める
+  - DriveService：前面サービス（種類 location、通知 ID 2701、チャンネル `drive`「ドライブ記録」重要度 低）。MotionMonitor を acquire して GPS を受け取り続け、通知に距離（km）と時間（分）を出す。記録が終わったら（止まって 5 分）止まる。10 分たっても記録が始まらなければ止まる。通知の「記録を終える」で、今の記録を終えて止まる
+  - 正確な位置情報の許可が無いときは始めない
+- ホームボタン：MainActivity.onNewIntent で、画面にフォーカスがあり、HOME の MAIN で、BROUGHT_TO_FRONT でないときに IHL を見ている最中の押下とみなし、設定 `home_action`（`none` / `first_page`（既定）/ `close_all` / `first_page_close_all`）を行う
+- run_command：ジェスチャーごとのコマンドを `gesture_commands`・`pad_gesture_commands`（JSON。ジェスチャー id → コマンド）に持つ。TerminalSession.runQuiet で実行し（入力履歴・コマンド履歴に残さない）、すぐ出た最後の行をトーストで出す。コマンドが空なら案内のトースト
+- アプリのショートカット：Apps パネルの長押しメニューを開いたときに AppRepository.shortcutsOf（最大 4）を読み、メニューの上に出す
+- ホーム画面に追加：PinShortcutActivity が `CONFIRM_PIN_SHORTCUT` を受け取り、ショートカットなら accept して PinnedShortcutRepository（DataStore `pinned_shortcuts`、JSON のパッケージ名・ID・ユーザー番号・ラベル）に足す。ウィジェットの追加の依頼は受け取らない（ウィジェットパネルから足す）
+  - Apps パネルの「すべて」で検索していないとき、先頭に「SHORTCUTS」として並べる（アイコンは LauncherApps のバッジつき）。タップで開く。長押し →「ホームから外す」で一覧から外し、同じアプリの残りの ID で pinShortcuts をし直す
+  - 端末ごとの情報なので設定の書き出しに入れない
+- 全ページのプリセット：LayoutPreset に `pages`（その向きの全ページ。配置が無いページは null）を足した。保存はその向きの全ページ、`panels` には今のページを入れる（古い版でも今のページは戻る）
+  - 呼び出し：`pages` があれば全ページに当てはめる（足りないページは足す。多いページはそのまま）。無ければ今のページだけ（今までどおり）。大きさは当てはめる向きの画面に比率で合わせる
+- 車モード：CarMode に `rotateLandscape`（既定 true）。つながったら、今の向きの設定を `car_orientation_before` に残して横に固定し、プリセットを横画面の配置に入れる。元に戻す用の配置も横画面の全ページで残す。切れたら向きを戻し、配置を全ページとページの数ごと戻す
+  - Bluetooth の接続・切断の受け取りを RECEIVER_EXPORTED にした（推測：ACL の知らせは Bluetooth のプロセスから送られるため、NOT_EXPORTED では届かないことがある。保護された知らせなので他のアプリからは送れない）
+  - `car_orientation_before`・`pinned_shortcuts` は設定の書き出しに入れない
+- Web パネル：WebChromeClient.onShowFileChooser を受け、端末のファイル選択を開く（選ばずに戻ったら取り消しを返す）
+- GPS の説明：「ドライブ記録の道は端末の中にだけ保存し、外には送らない」に直した

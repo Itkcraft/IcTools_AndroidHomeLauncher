@@ -42,14 +42,18 @@
   - お気に入り専用のグループ：長押しメニュー →「グループに入れる」で作成・名前の変更。グループが 1 つでもあるとタブはグループ単位になる（グループなしのアプリは「その他」）
   - 未読の通知の数をアイコンの右上に表示（要「通知へのアクセス」）
   - 長押ししてそのまま離すとメニュー：アプリのショートカット（最大 4 つ。IHL を既定のホームアプリにしているときだけ）、お気に入りから外す、アプリ情報
+  - Apps パネルでも長押しメニューの上にアプリのショートカットが出る（v0.27.0〜）
+  - ほかのアプリの「ホーム画面に追加」は Apps パネルの一番上の「SHORTCUTS」に並ぶ（v0.27.0〜。長押しで外す）
 - アプリの種類分け：アプリの申告カテゴリから自動で分類、Apps パネルの長押しで変更・自分で種類を作成。Apps・お気に入りは種類のタブ（< > かスワイプ）で切り替えられる
 - 音量・明るさパネル：音量4種類と明るさ・自動調整
 - Web パネル：登録したサイトをパネルの中で開く（地図・交通情報など）。URL の入力、共有の「IHL で開く」、`web <URL>` でも開ける。位置情報はサイトごとに聞く
-- 画面プリセット：パネルの配置に名前を付けて保存・呼び出し（設定 → パネル、`preset`、ジェスチャー）
+- 画面プリセット：パネルの配置に名前を付けて保存・呼び出し（設定 → パネル、`preset`、ジェスチャー）。v0.27.0〜 その向きの全ページをまとめて保存・呼び出し
 - アプリを隠す：Apps の長押しから。隠したアプリは専用の Hidden パネル（`hidden` コマンド）に並び、長押しで戻せる
-- 車で自動プリセット：決めた Bluetooth 機器（車）につながったらプリセットを呼び出し、切れたら元の配置に戻す（設定 → パネル）
+- 車で自動プリセット：決めた Bluetooth 機器（車）につながったらプリセットを呼び出し、切れたら元の配置に戻す（設定 → パネル）。v0.27.0〜 つながったら横に固定し、切れたら元の向きに戻す（ON/OFF）
 - ウィジェットパネル：ほかのアプリのウィジェットをパネルとして置ける（Widgets パネル、`widgets` コマンド）
 - ドライブ記録：GPS パネルを出している間の走行を 1 回ずつ残す。距離・時間・平均／最高速度・ルートの形（Drives パネル、`drives` コマンド）
+  - 裏でもドライブ記録（v0.27.0〜）：走り出したら通知を出し、ほかのアプリを開いても画面を消しても記録を続ける（設定で ON/OFF、既定 ON）
+- ホームボタン（v0.27.0〜）：IHL を出しているときに押したら 1 ページ目に戻る（設定 → 操作 で「パネルを全部閉じる」なども選べる）
 - 強調色：タイトル・数字・ボタンの色を選べる（設定 → 表示）
 - 設定の書き出し・読み込み：設定・配置・プリセット・お気に入り・メモなどを JSON ファイルに（設定 → 情報）
 - コンパスパネル：方位の文字盤・16 方位・緯度経度・高度。止まっているときは磁気センサー（真北に補正）、動いているときは GPS の進行方向を使う
@@ -164,7 +168,7 @@
 | `pinch_in` | 画面全体 | `none` |
 | `pinch_out` | 画面全体 | `close_focused` |
 
-選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_video` / `open_hidden` / `open_drives` / `open_widgets` / `open_compass` / `open_speed` / `open_heading` / `open_games` / `open_weather` / `open_track` / `layout_dash` / `layout_next_preset` / `page_next` / `page_prev` / `rotate_toggle` / `rotate_landscape` / `rotate_portrait` / `rotate_auto` / `new_memo` / `close_focused` / `close_all`
+選べるアクション：`none` / `open_terminal` / `open_drawer` / `open_settings` / `open_media` / `open_schedule` / `open_history` / `open_clock` / `open_calendar` / `open_status` / `open_network` / `open_favorites` / `open_pad` / `media_play_pause` / `media_next` / `media_previous` / `light_toggle` / `assist` / `open_sound` / `open_help` / `open_pattern` / `open_html` / `open_video` / `open_hidden` / `open_drives` / `open_widgets` / `open_compass` / `open_speed` / `open_heading` / `open_games` / `open_weather` / `open_track` / `layout_dash` / `layout_next_preset` / `page_next` / `page_prev` / `rotate_toggle` / `rotate_landscape` / `rotate_portrait` / `rotate_auto` / `new_memo` / `run_command`（v0.27.0〜。設定でターミナルのコマンドを 1 つ入れる） / `close_focused` / `close_all`
 
 - 画面端のシステムジェスチャー領域（ホーム・戻る）で始まったスワイプは無視します
 - Pad パネルでは、背景とは別に tap / swipe（上下左右）/ double_tap / long_press の割り当てを設定できます（設定パネルの「タッチパッド」）
@@ -179,6 +183,7 @@
 | マイク | 音楽波形（端末の音声出力を解析するだけで、録音はしません） |
 | すべてのファイルへのアクセス | ターミナルのファイル操作 |
 | 使用状況へのアクセス | 稼働状況の「最近使ったアプリ」 |
+| 通知 | 裏でもドライブ記録の「記録中」の通知（v0.27.0〜） |
 | 付近のデバイス（Bluetooth） | 車で自動プリセット（ペアリング済み機器の一覧と、接続・切断の検知） |
 | 正確な位置情報 | 通信パネルの SSID 表示、速度メーター・コンパス・軌跡・ドライブ記録の GPS（端末の位置情報サービスも ON にする必要あり。ドライブ記録の走った道は端末の中にだけ保存し、外部には送信しません。設定の書き出しファイルには入ります） |
 | おおよその位置情報 | 天気パネル（おおよその位置を Open-Meteo に送って天気を取得。保存はしません） |

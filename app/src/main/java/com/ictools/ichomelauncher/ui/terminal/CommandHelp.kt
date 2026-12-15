@@ -68,9 +68,9 @@ object CommandHelp {
                 e("dash", "ダッシュボード配置（ターミナル・速度・コンパス・時計を並べる）", "dash"),
                 e("hidden", "Hidden パネル（隠したアプリ。長押しで「隠すのをやめる」）", "hidden"),
                 e("widgets", "Widgets パネル（ほかのアプリのウィジェットを追加・管理）", "widgets"),
-                e("drives", "Drives パネル（ドライブ記録。GPS パネルを出している間に自動で記録）", "drives"),
+                e("drives", "Drives パネル（ドライブ記録。GPS パネルを出している間に走り出すと記録し、設定が ON なら裏でも続ける）", "drives"),
                 e("preset [名前]", "画面プリセット。名前で呼び出し、引数なしで一覧", "preset", insert = "preset "),
-                e("preset save <名前>", "今のパネル配置をプリセットとして保存（同じ名前は上書き）", "preset", insert = "preset save "),
+                e("preset save <名前>", "今の向きのパネル配置を、全ページまとめてプリセットとして保存（同じ名前は上書き）", "preset", insert = "preset save "),
                 e("preset rm <名前>", "プリセットを消す", "preset", insert = "preset rm "),
                 e("?", "ヘルプパネル", "?"),
                 e("settings", "設定", "settings")
